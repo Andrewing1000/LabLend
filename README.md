@@ -42,10 +42,11 @@ docker run --rm python:3.12-alpine3.23 python -c "import secrets; print(secrets.
 | `DB_PASS` | El otro valor generado | `docker compose` se detiene con `Falta DB_PASS en backend/.env` |
 | `DJANGO_DEBUG` | Ya viene en la plantilla (`True`): muestra el detalle de los errores mientras desarrollas | DEBUG queda desactivado y el backend exige las variables de producción (sección 5) |
 | `DJANGO_ALLOWED_HOSTS` | Ya viene en la plantilla (`localhost,127.0.0.1,10.0.2.2`). Para probar desde un teléfono físico en tu red, agrega la IP de tu computadora | Django responde 400 (Bad Request) a las peticiones que llegan por otra dirección |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | Ya vienen en la plantilla: el servidor de correo de pruebas Mailpit (`mailpit`, `1025`, `False`) y el remitente | Los correos con los enlaces se muestran en la consola del backend en lugar de llegar a Mailpit |
 
 Cada instalación usa sus propios valores: no los compartas ni los subas a git.
 
-> **Si ya tenías un `backend/.env` anterior:** agrégale las líneas `DJANGO_DEBUG` y `DJANGO_ALLOWED_HOSTS` de la plantilla (`backend/.env.example`). Sin ellas el backend no arranca (`ImproperlyConfigured: Falta DJANGO_ALLOWED_HOSTS`).
+> **Si ya tenías un `backend/.env` anterior:** agrégale las líneas `DJANGO_DEBUG` y `DJANGO_ALLOWED_HOSTS` de la plantilla (`backend/.env.example`). Sin ellas el backend no arranca (`ImproperlyConfigured: Falta DJANGO_ALLOWED_HOSTS`). Agrégale también las líneas `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS` y `DEFAULT_FROM_EMAIL`, para que los enlaces de contraseña lleguen a Mailpit.
 
 > **Si ya tenías una base de datos local creada con la contraseña `changeme`:** PostgreSQL guarda la contraseña al crear la base, así que cambiar `DB_PASS` no basta. Elige una opción:
 >
@@ -74,6 +75,7 @@ La primera vez construye la imagen, espera a la base de datos, aplica las migrac
 - API: http://localhost:8000
 - Documentación de la API (Swagger): http://localhost:8000/api/docs/
 - Verificación de estado: http://localhost:8000/health_check
+- Correos enviados (Mailpit): http://localhost:8025. Aquí llegan los enlaces de activación y de restablecimiento de contraseña (D32). Mailpit no los envía a nadie, así que puedes crear cuentas con cualquier correo
 
 Para detenerlo, `Ctrl+C` en esa terminal, o desde otra terminal:
 
@@ -139,7 +141,7 @@ Para usar Edge, cambia `-d chrome` por `-d edge`.
 
 **Usa el puerto 58315 (o 65420).** Django solo acepta peticiones desde los orígenes listados en `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` (`backend/app/app/settings.py`). Con otro puerto el navegador bloquea las peticiones a la API (error CORS en la consola) y la aplicación no puede cargar datos.
 
-Los enlaces de activación y de restablecimiento de contraseña que genera el administrador de seguridad (D26, D24) abren `http://localhost:58315/?enlace=…` en desarrollo, así que para probarlos la aplicación web debe estar corriendo en el puerto 58315. Para usar otra dirección, define `FRONTEND_URL` en `backend/.env`.
+Los enlaces de activación y de restablecimiento de contraseña que genera el administrador de seguridad (D26, D24) se envían al correo de la cuenta (D32). En desarrollo llegan a Mailpit (http://localhost:8025) y abren `http://localhost:58315/?enlace=…`, así que para probarlos la aplicación web debe estar corriendo en el puerto 58315. Para usar otra dirección, define `FRONTEND_URL` en `backend/.env`.
 
 Teclas útiles mientras corre: `r` recarga el código (hot reload), `R` reinicia la aplicación y `q` la cierra.
 
@@ -191,6 +193,11 @@ En producción no se usa `backend/.env` de desarrollo: define estas variables de
 | `FRONTEND_URL` | La dirección de la aplicación web, por ejemplo `https://lablend.example.edu`. Con ella se arman los enlaces de restablecimiento de contraseña (D24) | El servidor no arranca |
 | `CSRF_TRUSTED_ORIGINS` | El origen del servidor, por ejemplo `https://lablend.example.edu`; varios separados por comas. Sin él, Django rechaza con 403 toda petición que modifique datos | — (se toma el de `FRONTEND_URL`) |
 | `DJANGO_HTTPS` | `True` si un proxy termina HTTPS por delante del servidor: redirige a HTTPS lo que llegue por HTTP y envía HSTS (D8) | — (sin redirección ni HSTS: solo correcto si el servidor no está detrás de HTTPS) |
+| `EMAIL_HOST` | El servidor SMTP con el que se envían los enlaces de activación y de restablecimiento (D32), por ejemplo el de Brevo, Mailgun o Amazon SES | El servidor no arranca |
+| `EMAIL_PORT` | El puerto SMTP con STARTTLS que indique el servicio, normalmente `587` | — (`587`) |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Las credenciales SMTP del servicio, guardadas en el gestor de contraseñas. Con Gmail, una contraseña de aplicación, nunca la contraseña de la cuenta | El servidor de correo rechaza los envíos y la aplicación avisa que no se pudo enviar el enlace |
+| `EMAIL_USE_TLS` | No se define (o `True`): la conexión al servidor de correo va cifrada | — (`True`, que es lo correcto) |
+| `DEFAULT_FROM_EMAIL` | El remitente de los correos, por ejemplo `LabLend <no-responder@lablend.example.edu>`. Su dominio debe estar autorizado en el servicio de correo (SPF y DKIM), o los correos llegarán como spam | El servidor no arranca |
 
 Antes de abrir el sistema a los usuarios, revisa la configuración con la lista de verificación de Django y corrige lo que reporte:
 
@@ -208,7 +215,9 @@ Después del primer despliegue, crea la cuenta inicial en el servidor con `pytho
 | --- | --- | --- |
 | `docker compose` dice que no encuentra `backend/.env` | Falta el archivo de variables de entorno | Créalo desde la plantilla (paso 1) |
 | El backend termina con `ImproperlyConfigured: Falta DJANGO_SECRET_KEY` | `DJANGO_SECRET_KEY` no está definida o está vacía en `backend/.env` | Genera una clave y pégala (paso 1) |
+| La aplicación dice "No se pudo enviar el correo" al crear una cuenta o generar un enlace | El backend no llega al servidor de correo: en desarrollo, Mailpit no está corriendo; en producción, `EMAIL_HOST` o las credenciales SMTP son incorrectas | En desarrollo, levanta el backend con `docker compose -f backend/docker-compose.yml up` (incluye Mailpit); en producción, revisa las variables de correo de la sección 5. Después genera el enlace otra vez desde la edición de la cuenta |
 | El backend termina con `ImproperlyConfigured: Falta DJANGO_ALLOWED_HOSTS`, `Falta CORS_ALLOWED_ORIGINS` o `Falta FRONTEND_URL` | DEBUG está desactivado (falta `DJANGO_DEBUG=True` en `backend/.env`) y no están las variables de producción | En desarrollo, agrega `DJANGO_DEBUG` y `DJANGO_ALLOWED_HOSTS` de la plantilla (paso 1); en producción, define las variables de la sección 5 |
+| El backend termina con `ImproperlyConfigured: Falta EMAIL_HOST` o `Falta DEFAULT_FROM_EMAIL` | DEBUG está desactivado y no está configurado el correo con el que se envían los enlaces (D32) | Define las variables de correo de la sección 5 |
 | Una petición responde 400 (Bad Request) sin más detalle | La dirección por la que llega no está en `DJANGO_ALLOWED_HOSTS` | Agrégala a `DJANGO_ALLOWED_HOSTS` en `backend/.env` |
 | `docker compose` se detiene con `Falta DB_PASS en backend/.env` (o `DB_NAME`, `DB_USER`) | La variable no está en `backend/.env` o está vacía | Complétala (paso 1) |
 | El backend se detiene al aplicar las migraciones con `password authentication failed for user "devuser"` | La base local se creó con otra contraseña (por ejemplo, `changeme`) | Cambia la contraseña en la base o empieza de cero (nota del paso 1) |

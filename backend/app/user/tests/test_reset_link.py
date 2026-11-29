@@ -1,10 +1,13 @@
 """
-Tests for the password reset links (D24)
+Tests for the password reset links (D24), sent by email (D32)
 """
+import re
 from datetime import timedelta
+from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
@@ -26,6 +29,12 @@ INVALID_MESSAGE = ('El enlace no es válido o venció. Pida uno nuevo al '
                    'administrador de seguridad.')
 
 Users = get_user_model().objects
+
+
+def sent_token(message=None):
+    """Token of the link in the last email sent (or in message)."""
+    message = message or mail.outbox[-1]
+    return re.search(r'\?enlace=(\S+)', message.body).group(1)
 
 
 def client_for(user):
@@ -52,21 +61,48 @@ class ResetLinkCreationTests(TestCase):
         return self.client.post(RESET_LINK_URL, {'email': user.email})
 
     def test_create_link(self):
-        """Test the link is returned once, and only its hash is stored."""
+        """Test the link goes only to the account's email, and only its
+        hash is stored."""
         res = self.create_link(self.assistant)
 
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(res.data['username'], self.assistant.username)
-        self.assertTrue(res.data['url'].startswith(
-            f'{settings.FRONTEND_URL}/?enlace='))
+        self.assertEqual(res.data['email'], self.assistant.email)
+        self.assertTrue(res.data['email_sent'])
         self.assertEqual(res['Cache-Control'], 'no-store')
-        token = res.data['url'].split('enlace=')[1]
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, [self.assistant.email])
+        self.assertIn(f'{settings.FRONTEND_URL}/?enlace=', message.body)
+        self.assertIn(self.assistant.username, message.body)
+        token = sent_token()
+        self.assertNotIn(token, str(res.data))
         link = PasswordLink.objects.get(user=self.assistant)
         self.assertEqual(link.token_hash, hash_token(token))
         self.assertNotIn(token, link.token_hash)
         self.assertAlmostEqual(link.expires_at,
                                timezone.now() + timedelta(hours=24),
                                delta=timedelta(minutes=1))
+
+    def test_email_has_no_password(self):
+        """Test the email carries the link, never a password."""
+        self.create_link(self.assistant)
+
+        self.assertNotIn(PASSWORD, mail.outbox[0].body)
+
+    def test_email_failure_reported(self):
+        """Test a mail server failure is reported to the admin and logged,
+        without the link in the response."""
+        with mock.patch('core.passwords.send_mail',
+                        side_effect=OSError('sin conexión')):
+            res = self.create_link(self.assistant)
+
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(res.data['email_sent'])
+        self.assertNotIn('url', res.data)
+        event = SecurityEvent.objects.get(
+            event_type=SecurityEvent.RESET_LINK_CREATED)
+        self.assertEqual(event.detail['correo'], 'fallido')
 
     def test_old_password_stops_working(self):
         """Test the current password stops working when the link is
@@ -95,22 +131,22 @@ class ResetLinkCreationTests(TestCase):
 
     def test_creation_recorded_without_token(self):
         """Test the security log records the link, never the token."""
-        res = self.create_link(self.assistant)
+        self.create_link(self.assistant)
 
         event = SecurityEvent.objects.get(
             event_type=SecurityEvent.RESET_LINK_CREATED)
         self.assertEqual(event.actor, self.security_admin)
         self.assertEqual(event.target, self.assistant)
-        token = res.data['url'].split('enlace=')[1]
-        self.assertNotIn(token, str(event.detail))
+        self.assertEqual(event.detail['correo'], 'enviado')
+        self.assertNotIn(sent_token(), str(event.detail))
 
     def test_new_link_replaces_previous(self):
         """Test generating a link makes the earlier one stop working."""
-        first = self.create_link(self.assistant).data['url']
+        self.create_link(self.assistant)
+        first = sent_token()
         self.create_link(self.assistant)
 
-        res = APIClient().post(CHECK_URL,
-                               {'token': first.split('enlace=')[1]})
+        res = APIClient().post(CHECK_URL, {'token': first})
 
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
 

@@ -27,8 +27,8 @@ class CreateUserScreen extends PageBase{
 class _CreateUserScreenState extends State<CreateUserScreen> {
 
 
-  /// Crea la cuenta sin contraseña y muestra una sola vez su enlace de
-  /// activación, con el que su dueño elige la contraseña (D26).
+  /// Crea la cuenta sin contraseña; el servidor envía a su correo el enlace
+  /// de activación, con el que su dueño elige la contraseña (D26, D32).
   Future<void> _createUser(String email, String nombres,
       String apellidoPaterno, String apellidoMaterno,
       List<String> roles, bool isActive) async {

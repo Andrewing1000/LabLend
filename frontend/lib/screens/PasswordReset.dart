@@ -29,7 +29,8 @@ class RecuperarContrasenaScreen extends StatelessWidget {
           ),
           const _Step(
             number: 2,
-            text: 'Abra el enlace: vence en 24 horas y sirve una sola vez.',
+            text: 'Abra el enlace que le llegará a su correo: vence en 24 horas y '
+                'sirve una sola vez.',
           ),
           const _Step(
             number: 3,

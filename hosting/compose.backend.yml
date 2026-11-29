@@ -29,3 +29,9 @@ services:
     ports: !override
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
+
+  # El servidor de correo de pruebas es solo para desarrollo: un perfil que
+  # nunca se activa evita que se inicie. En producción el correo sale por el
+  # servidor SMTP de EMAIL_HOST (ver README, sección 5).
+  mailpit:
+    profiles: ["solo-desarrollo"]

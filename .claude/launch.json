@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "-f", "backend/docker-compose.yml", "up", "--build"],
+      "port": 8000
+    },
+    {
+      "name": "backend-e2e",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "-p", "lablend-e2e", "-f", "backend/docker-compose.yml", "up"],
+      "port": 8000
+    },
+    {
+      "name": "frontend-web",
+      "runtimeExecutable": "flutter",
+      "runtimeArgs": ["run", "-d", "web-server", "--web-port", "58315"],
+      "cwd": "frontend",
+      "port": 58315,
+      "autoPort": false
+    },
+    {
+      "name": "frontend-web-release",
+      "runtimeExecutable": "flutter",
+      "runtimeArgs": ["run", "-d", "web-server", "--release", "--web-port", "58315"],
+      "cwd": "frontend",
+      "port": 58315,
+      "autoPort": false
+    }
+  ]
+}

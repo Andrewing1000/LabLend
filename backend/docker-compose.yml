@@ -24,6 +24,15 @@ services:
       - db
 
 
+  # Servidor de correo de pruebas (D32): recibe los correos con los enlaces
+  # de contraseña sin enviarlos a nadie y los muestra en
+  # http://localhost:8025. Para usarlo, backend/.env define EMAIL_HOST=mailpit
+  # (ver .env.example). En producción no se inicia (hosting/compose.backend.yml).
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "127.0.0.1:8025:8025"
+
   db:
     image: postgres:17-alpine
     volumes:

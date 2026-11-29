@@ -17,8 +17,8 @@ from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.models import AnonymousUser
 from core.models import Session, logIn, logOut
 from core.passwords import (create_password_link, find_valid_link, is_locked,
-                            link_url, register_failed_login,
-                            register_successful_login,
+                            register_failed_login,
+                            register_successful_login, send_link_email,
                             use_link)
 from core.utils import CurrentPasswordThrottle, LogInThrottle
 
@@ -143,8 +143,9 @@ def account_changes(before, after):
 
 
 class CreateUserView(generics.CreateAPIView):
-    """Create an account without a password and return its activation
-    link once (D26). Every creation is in the security event log.
+    """Create an account without a password and email its activation
+    link to the account (D26, D32). Every creation is in the security
+    event log.
 
     The account gets the roles in the request, possibly none. Giving
     roles also requires asignar_roles.
@@ -378,13 +379,21 @@ LINK_USED_EVENTS = {
 
 
 def issue_password_link(request, user):
-    """Create a password link for user, record it and return the data the
-    security admin sees once: the link itself is never stored."""
+    """Create a password link for user, email it to the account and
+    record it (D32).
+
+    Only the owner of the email receives the link: the response tells the
+    security admin where it was sent, never the link, so not even the
+    admin can use it. The server keeps only its hash.
+    """
     link, token = create_password_link(user, created_by=request.user)
+    sent = send_link_email(link, token)
     record_event(LINK_CREATED_EVENTS[link.purpose], request, target=user,
-                 vence=link.expires_at.isoformat())
+                 vence=link.expires_at.isoformat(),
+                 correo='enviado' if sent else 'fallido')
     return {
-        'url': link_url(token),
+        'email': user.email,
+        'email_sent': sent,
         'purpose': link.purpose,
         'expires_at': link.expires_at,
     }
@@ -394,9 +403,9 @@ class ResetLinkView(views.APIView):
     """Generate a password link for an account (D24, D26).
 
     Only the security admin. An account that was never activated gets a
-    new activation link; any other, a reset link. The link is in the
-    response only once: the server keeps a hash of it, so it cannot be
-    shown again.
+    new activation link; any other, a reset link. The link goes only to
+    the email of the account (D32): the response says where it was sent
+    and whether the mail server accepted it.
     """
     serializer_class = ResetLinkRequestSerializer
     required_permission = 'generar_enlaces'

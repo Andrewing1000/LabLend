@@ -302,6 +302,39 @@ else:
 # Vigencia de los enlaces de restablecimiento de contraseña (D24).
 PASSWORD_LINK_HOURS = 24
 
+# Correo con el que se envían los enlaces de activación y de
+# restablecimiento (D32). El servidor y sus credenciales vienen del entorno
+# y nunca se escriben en el código (D2). En desarrollo, si no se define
+# EMAIL_HOST, los correos se muestran en la consola del backend.
+if os.environ.get('EMAIL_HOST'):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ['EMAIL_HOST']
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+    # STARTTLS salvo que se pida lo contrario: solo un servidor de pruebas
+    # local, como Mailpit, se usa sin cifrar.
+    EMAIL_USE_TLS = os.environ.get(
+        'EMAIL_USE_TLS', 'True').lower() in ('true', '1', 'yes')
+elif DEBUG:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+else:
+    raise ImproperlyConfigured(
+        'Falta EMAIL_HOST: con DEBUG desactivado, define el servidor de '
+        'correo con el que se envían los enlaces (ver README).')
+
+if os.environ.get('DEFAULT_FROM_EMAIL'):
+    DEFAULT_FROM_EMAIL = os.environ['DEFAULT_FROM_EMAIL']
+elif DEBUG:
+    DEFAULT_FROM_EMAIL = 'LabLend <no-responder@lablend.test>'
+else:
+    raise ImproperlyConfigured(
+        'Falta DEFAULT_FROM_EMAIL: con DEBUG desactivado, define el '
+        'remitente de los correos (ver README).')
+
+# Un servidor de correo que no responde no debe colgar la petición.
+EMAIL_TIMEOUT = 10
+
 # La cuenta se bloquea al tercer inicio de sesión fallido seguido (D23).
 LOGIN_MAX_FAILED_ATTEMPTS = 3
 

@@ -85,7 +85,7 @@ class UserManager {
   }
 
   /// Crea la cuenta sin contraseña (D26) y devuelve su enlace de
-  /// activación, que el servidor muestra una sola vez, o null.
+  /// activación, que el servidor envía al correo de la cuenta (D32), o null.
   Future<PasswordLink?> createUser(User user) async {
     if (!await isReady()) {
       return null;
@@ -143,7 +143,7 @@ class UserManager {
 
   /// Genera un enlace para la cuenta: de activación si aún no eligió su
   /// contraseña (D26), de restablecimiento si ya la tiene (D24). El
-  /// servidor lo muestra una sola vez. Devuelve null si falla.
+  /// servidor lo envía al correo de la cuenta (D32). Devuelve null si falla.
   Future<PasswordLink?> createPasswordLink(User user) async {
     if (!await isReady()) {
       return null;
@@ -175,7 +175,6 @@ class UserManager {
           .postRequest('/user/password-link/check/', body: {'token': token});
       return PasswordLink(
           username: response.data['username'],
-          url: '',
           purpose: response.data['purpose']);
     } on DioException catch (e) {
       manager.errorNotification(

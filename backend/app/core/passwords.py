@@ -1,7 +1,8 @@
 """
-Password history (D22) and password links (D24)
+Password history (D22) and password links (D24, D26, D32)
 """
 import hashlib
+import logging
 import secrets
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -10,6 +11,7 @@ from django.conf import settings
 from django.contrib.auth.hashers import PBKDF2PasswordHasher
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
@@ -18,6 +20,8 @@ from django_password_validators.password_history.password_validation import (
 )
 
 from core.models import PasswordLink, User, logOut
+
+logger = logging.getLogger(__name__)
 
 
 class PasswordHistoryHasher(PBKDF2PasswordHasher):
@@ -98,6 +102,49 @@ def create_password_link(user, created_by):
             hours=settings.PASSWORD_LINK_HOURS),
     )
     return link, token
+
+
+LINK_EMAILS = {
+    PasswordLink.ACTIVATION: (
+        'Active su cuenta de LabLend',
+        'Se creó una cuenta de LabLend a su nombre. Para activarla, abra '
+        'este enlace y elija su contraseña:',
+    ),
+    PasswordLink.RESET: (
+        'Restablezca su contraseña de LabLend',
+        'El administrador de seguridad generó un enlace para que elija una '
+        'contraseña nueva. Su contraseña anterior ya no funciona. Abra este '
+        'enlace:',
+    ),
+}
+
+
+def send_link_email(link, token):
+    """Send the link of token to the email of its account (D32).
+
+    The email carries the link, never a password. Returns True if the
+    mail server accepted it. A failure is logged without the link, and
+    the caller tells the security admin to generate another one.
+    """
+    subject, intro = LINK_EMAILS[link.purpose]
+    user = link.user
+    body = (
+        f'Hola, {user.nombres}:\n\n'
+        f'{intro}\n\n'
+        f'{link_url(token)}\n\n'
+        f'Su código de usuario es {user.username}.\n\n'
+        f'El enlace vence en {settings.PASSWORD_LINK_HOURS} horas y sirve '
+        'una sola vez. Nadie de LabLend le pedirá su contraseña.\n\n'
+        'Si no esperaba este correo, avise al administrador de seguridad.\n'
+    )
+    try:
+        send_mail(subject, body, None, [user.email])
+    except Exception:  # cualquier fallo del servidor SMTP
+        # Sin exc_info: la traza podría incluir el cuerpo con el enlace.
+        logger.error('No se pudo enviar el enlace de %s a la cuenta %s.',
+                     link.purpose, user.username)
+        return False
+    return True
 
 
 def find_valid_link(token):

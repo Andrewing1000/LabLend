@@ -1,10 +1,12 @@
 """
-Tests for creating accounts with an activation link (D26)
+Tests for creating accounts with an activation link (D26), sent by
+email (D32)
 """
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
@@ -13,6 +15,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from core.models import PasswordLink, SecurityEvent, logIn
+from user.tests.test_reset_link import sent_token
 
 CREATE_URL = reverse('user:create')
 LINK_URL = reverse('user:reset-link')
@@ -23,10 +26,6 @@ PASSWORD = 'Testpass123#Testpass123#'
 NEW_PASSWORD = 'Activada456$Activada456$'
 
 Users = get_user_model().objects
-
-
-def token_of(url):
-    return url.split('enlace=')[1]
 
 
 class ActivationLinkTests(TestCase):
@@ -58,24 +57,24 @@ class ActivationLinkTests(TestCase):
         self.assertTrue(user.activation_pending)
         self.assertIsNone(user.password_changed_at)
 
-    def test_activation_link_returned_once(self):
-        """Test the creation response carries the activation link, which
-        is not cached and is stored only as a hash."""
-        for url in (CREATE_URL,):
-            with self.subTest(url=url):
-                Users.filter(email='nuevo@example.com').delete()
-                res = self.create_account(url)
+    def test_activation_link_sent_by_email(self):
+        """Test the activation link goes to the new account's email, not
+        to the response, which is not cached; only its hash is stored."""
+        res = self.create_account()
 
-                link_data = res.data['activation_link']
-                self.assertEqual(link_data['purpose'],
-                                 PasswordLink.ACTIVATION)
-                self.assertTrue(link_data['url'].startswith(
-                    f'{settings.FRONTEND_URL}/?enlace='))
-                self.assertEqual(res['Cache-Control'], 'no-store')
-                link = PasswordLink.objects.get(
-                    user__email='nuevo@example.com')
-                self.assertNotEqual(link.token_hash,
-                                    token_of(link_data['url']))
+        link_data = res.data['activation_link']
+        self.assertEqual(link_data['purpose'], PasswordLink.ACTIVATION)
+        self.assertEqual(link_data['email'], 'nuevo@example.com')
+        self.assertTrue(link_data['email_sent'])
+        self.assertNotIn('url', link_data)
+        self.assertEqual(res['Cache-Control'], 'no-store')
+        message = mail.outbox[-1]
+        self.assertEqual(message.to, ['nuevo@example.com'])
+        self.assertIn('Active su cuenta', message.subject)
+        self.assertIn(f'{settings.FRONTEND_URL}/?enlace=', message.body)
+        self.assertIn('usr.lpena', message.body)
+        link = PasswordLink.objects.get(user__email='nuevo@example.com')
+        self.assertNotEqual(link.token_hash, sent_token())
 
     def test_creation_events_recorded(self):
         """Test the creation and the activation link are in the log."""
@@ -101,13 +100,14 @@ class ActivationLinkTests(TestCase):
     def test_activate_account(self):
         """Test the owner chooses the password with the link, then logs
         in; the activation is recorded."""
-        url = self.create_account().data['activation_link']['url']
+        self.create_account()
+        token = sent_token()
         client = APIClient()
 
-        res = client.post(CHECK_URL, {'token': token_of(url)})
+        res = client.post(CHECK_URL, {'token': token})
         self.assertEqual(res.data, {'username': 'usr.lpena',
                                     'purpose': PasswordLink.ACTIVATION})
-        res = client.post(USE_URL, {'token': token_of(url),
+        res = client.post(USE_URL, {'token': token,
                                     'password': NEW_PASSWORD})
         self.assertEqual(res.status_code, status.HTTP_200_OK)
 
@@ -125,19 +125,19 @@ class ActivationLinkTests(TestCase):
     def test_new_activation_link_after_expiry(self):
         """Test the admin generates another activation link when the
         first one expires."""
-        first = self.create_account().data['activation_link']['url']
+        self.create_account()
+        first = sent_token()
         PasswordLink.objects.update(
             expires_at=timezone.now() - timedelta(seconds=1))
         self.assertEqual(
-            APIClient().post(CHECK_URL, {'token': token_of(first)})
+            APIClient().post(CHECK_URL, {'token': first})
             .status_code, status.HTTP_400_BAD_REQUEST)
 
         res = self.client.post(LINK_URL, {'email': 'nuevo@example.com'})
 
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(res.data['purpose'], PasswordLink.ACTIVATION)
-        res = APIClient().post(CHECK_URL,
-                               {'token': token_of(res.data['url'])})
+        res = APIClient().post(CHECK_URL, {'token': sent_token()})
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         event = SecurityEvent.objects.filter(
             event_type=SecurityEvent.ACTIVATION_LINK_CREATED)

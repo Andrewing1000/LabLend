@@ -150,10 +150,11 @@ class EditUserScreenState extends State<EditUserScreen> {
                   Text(
                     user.activationPending
                         ? 'La persona todavía no eligió su contraseña. Si perdió el enlace '
-                            'de activación, genere uno nuevo: el anterior deja de servir.'
+                            'de activación, genere uno nuevo y se enviará a su correo: el '
+                            'anterior deja de servir.'
                         : 'El administrador nunca ve ni escribe contraseñas. Si la persona '
-                            'la olvidó, genere un enlace de restablecimiento: vence en 24 horas '
-                            'y sirve una sola vez.',
+                            'la olvidó, genere un enlace de restablecimiento: se envía a su '
+                            'correo, vence en 24 horas y sirve una sola vez.',
                     style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: AppSpacing.lg),

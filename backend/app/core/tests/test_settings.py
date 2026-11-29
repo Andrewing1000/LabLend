@@ -12,6 +12,8 @@ PRODUCTION_ENV = {
     'DJANGO_ALLOWED_HOSTS': 'lablend.example.edu',
     'CORS_ALLOWED_ORIGINS': 'https://lablend.example.edu',
     'FRONTEND_URL': 'https://lablend.example.edu',
+    'EMAIL_HOST': 'smtp.example.edu',
+    'DEFAULT_FROM_EMAIL': 'LabLend <no-responder@lablend.example.edu>',
 }
 
 
@@ -22,7 +24,9 @@ def run_manage(*args, **env_overrides):
     """
     env = os.environ.copy()
     for name in ('DJANGO_DEBUG', 'DJANGO_ALLOWED_HOSTS',
-                 'CORS_ALLOWED_ORIGINS', 'FRONTEND_URL'):
+                 'CORS_ALLOWED_ORIGINS', 'FRONTEND_URL', 'EMAIL_HOST',
+                 'EMAIL_PORT', 'EMAIL_HOST_USER', 'EMAIL_HOST_PASSWORD',
+                 'EMAIL_USE_TLS', 'DEFAULT_FROM_EMAIL'):
         env.pop(name, None)
     for name, value in env_overrides.items():
         if value is None:
@@ -78,3 +82,24 @@ class ProductionSettingsTests(SimpleTestCase):
 
         self.assertNotEqual(res.returncode, 0)
         self.assertIn('Falta FRONTEND_URL', res.stderr)
+
+    def test_missing_email_settings_error(self):
+        """Test the server refuses to start without the mail server or
+        the sender, needed to send the password links (D32)."""
+        for name in ('EMAIL_HOST', 'DEFAULT_FROM_EMAIL'):
+            with self.subTest(name=name):
+                res = run_manage('check', **{**PRODUCTION_ENV, name: None})
+
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn(f'Falta {name}', res.stderr)
+
+    def test_email_uses_tls_by_default(self):
+        """Test the mail server connection uses STARTTLS unless
+        EMAIL_USE_TLS disables it."""
+        res = run_manage(
+            'shell', '-c',
+            'from django.conf import settings; print(settings.EMAIL_USE_TLS)',
+            **PRODUCTION_ENV)
+
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.strip().splitlines()[-1], 'True')
