@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/models/Session.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/themes/AppTheme.dart';
 
 import '../widgets/auth_card.dart';
@@ -79,8 +80,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       accent: widget.forced ? AppColors.warning : AppColors.primary,
       title: widget.forced ? 'Su contraseña venció' : 'Cambiar contraseña',
       subtitle: widget.forced
-          ? 'Las contraseñas vencen a los 90 días. Elija una nueva para seguir '
-              'usando el sistema.'
+          ? 'Las contraseñas vencen a los ${PasswordPolicy.current.value.maxAgeDays} días. '
+              'Elija una nueva para seguir usando el sistema.'
           : 'Por seguridad, primero confirme su contraseña actual.',
       // Si está vencida no se puede cerrar: hay que cambiarla o salir.
       onClose: widget.forced || saving ? null : widget.onDone,
@@ -115,7 +116,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Tampoco puede ser una contraseña común ni una de las últimas 5 que usó.',
+            'Tampoco puede ser una contraseña común ni una de las últimas '
+            '${PasswordPolicy.current.value.historyCount} que usó.',
             style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
           const SizedBox(height: AppSpacing.xl),

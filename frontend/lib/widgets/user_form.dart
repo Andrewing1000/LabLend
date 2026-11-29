@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:frontend/models/Permissions.dart';
 import 'package:frontend/models/Role.dart';
 import 'package:frontend/models/Session.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/widgets/role_selector.dart';
 import 'package:frontend/widgets/string_field.dart';
 import '../models/User.dart';
@@ -253,7 +254,8 @@ class _UserFormState extends State<UserForm> {
             icon: Icons.link,
             color: AppColors.primary,
             text: 'No se escribe ninguna contraseña. Al crear la cuenta se envía a su '
-                'correo un enlace de activación (vence en 24 horas y sirve una sola '
+                'correo un enlace de activación (vence en '
+                '${PasswordPolicy.current.value.linkHours} horas y sirve una sola '
                 'vez) con el que la persona elige su propia contraseña.',
           ),
 

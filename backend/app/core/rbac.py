@@ -40,6 +40,9 @@ PERMISSIONS = [
     ('ver_roles', 'Ver los roles, sus permisos y el catálogo de permisos',
      SECURITY_AREA),
     ('gestionar_roles', 'Crear, modificar y eliminar roles', SECURITY_AREA),
+    ('configurar_parametros',
+     'Ver y cambiar los parámetros de seguridad: contraseñas, bloqueo y '
+     'sesiones', SECURITY_AREA),
     ('gestionar_inventario',
      'Crear, modificar y eliminar equipos, marcas y categorías', LAB_AREA),
     ('registrar_prestamos',

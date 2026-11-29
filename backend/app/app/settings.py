@@ -149,20 +149,17 @@ AUTH_PASSWORD_VALIDATORS = [
         'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
     },
 
-     {
-        'NAME': 'django_password_validators.password_character_requirements.password_validation.PasswordCharacterValidator',
-        'OPTIONS': {
-                'min_length_digit': 1,
-                'min_length_alpha': 12,
-                'min_length_special': 1,
-                'min_length_lower': 1,
-                'min_length_upper': 1,
-                'special_characters': "~!@#$%^&*()_+{}\":;'[]"
-            }
+    # Los mínimos de letras, minúsculas, mayúsculas, dígitos y caracteres
+    # especiales, y cuántas contraseñas anteriores no se pueden repetir, son
+    # parámetros de seguridad que el administrador de seguridad cambia desde
+    # la aplicación (D33, modelo SecurityParameters). Por omisión: 12 letras,
+    # 1 de cada tipo y las últimas 5 contraseñas.
+    {
+        'NAME': 'core.passwords.PasswordCharacterValidator',
+        'OPTIONS': {'special_characters': "~!@#$%^&*()_+{}\":;'[]"},
     },
     {
         'NAME': 'core.passwords.PasswordHistoryValidator',
-        'OPTIONS': {'last_passwords': 5},
     },
 
 ]
@@ -238,9 +235,9 @@ REST_FRAMEWORK = {
 
         'user': '500/min',
 
-        'login' : '3/min',
-
-        'current_password': '3/min',
+        # Los límites 'login' y 'current_password' son parámetros de
+        # seguridad (D33): LogInThrottle y CurrentPasswordThrottle los leen
+        # en cada petición (core/utils.py).
     },
 
 }
@@ -262,6 +259,9 @@ LOGGING = {
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
 
+# Duración de una sesión sin iniciar sesión (por ejemplo, la del token CSRF).
+# Al iniciar sesión se usa la duración de los parámetros de seguridad (D33),
+# 15 minutos por omisión.
 SESSION_COOKIE_AGE = 900
 
 
@@ -299,8 +299,11 @@ else:
         'Falta FRONTEND_URL: con DEBUG desactivado, define la dirección de '
         'la aplicación web (ver README).')
 
-# Vigencia de los enlaces de restablecimiento de contraseña (D24).
-PASSWORD_LINK_HOURS = 24
+# La vigencia de los enlaces de contraseña (D24, D26), el vencimiento de las
+# contraseñas (D21), los intentos antes del bloqueo (D23), los límites de
+# intentos por minuto y la duración de la sesión no se fijan aquí: son
+# parámetros de seguridad que el administrador de seguridad cambia desde la
+# aplicación (D33, modelo SecurityParameters).
 
 # Correo con el que se envían los enlaces de activación y de
 # restablecimiento (D32). El servidor y sus credenciales vienen del entorno
@@ -334,12 +337,6 @@ else:
 
 # Un servidor de correo que no responde no debe colgar la petición.
 EMAIL_TIMEOUT = 10
-
-# La cuenta se bloquea al tercer inicio de sesión fallido seguido (D23).
-LOGIN_MAX_FAILED_ATTEMPTS = 3
-
-# Las contraseñas vencen a los 90 días de elegidas (D21).
-PASSWORD_MAX_AGE_DAYS = 90
 
 CORS_ALLOW_HEADERS = [
     'authorization',

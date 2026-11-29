@@ -19,7 +19,11 @@ from django_password_validators.password_history.password_validation import (
     UniquePasswordsValidator,
 )
 
-from core.models import PasswordLink, User, logOut
+from django_password_validators.password_character_requirements.password_validation import (  # noqa: E501
+    PasswordCharacterValidator as PackageCharacterValidator,
+)
+
+from core.models import PasswordLink, SecurityParameters, User, logOut
 
 logger = logging.getLogger(__name__)
 
@@ -36,14 +40,50 @@ class PasswordHistoryHasher(PBKDF2PasswordHasher):
     iterations = 1_000_000
 
 
+class PasswordCharacterValidator:
+    """Minimum letters, lowercase, uppercase, digits and special characters
+    (D20), read from the security parameters (D33) on every check, so a
+    change applies at once without restarting the server."""
+
+    def __init__(self, special_characters="~!@#$%^&*()_+{}\":;'[]"):
+        self.special_characters = special_characters
+
+    def current(self):
+        parameters = SecurityParameters.load()
+        return PackageCharacterValidator(
+            min_length_alpha=parameters.password_min_letters,
+            min_length_lower=parameters.password_min_lowercase,
+            min_length_upper=parameters.password_min_uppercase,
+            min_length_digit=parameters.password_min_digits,
+            min_length_special=parameters.password_min_special,
+            special_characters=self.special_characters,
+        )
+
+    def validate(self, password, user=None):
+        self.current().validate(password, user)
+
+    def get_help_text(self):
+        return self.current().get_help_text()
+
+
 class PasswordHistoryValidator(UniquePasswordsValidator):
     """Reject the current password and the previous ones in the history.
 
-    The history includes the current password, so last_passwords=5 is the
-    current password and the 4 before it. The package's Spanish message
-    says any past password is rejected, which is not true, so it is
-    replaced.
+    The history includes the current password, so 5 is the current
+    password and the 4 before it. How many is a security parameter (D33):
+    raising it applies to the passwords chosen from then on, because the
+    package keeps only as many as the parameter said when each one was
+    saved. The package's Spanish message says any past password is
+    rejected, which is not true, so it is replaced.
     """
+
+    def __init__(self):
+        # Sin super().__init__: last_passwords se lee de los parámetros.
+        pass
+
+    @property
+    def last_passwords(self):
+        return SecurityParameters.load().password_history_count
 
     def validate(self, password, user=None):
         try:
@@ -99,9 +139,16 @@ def create_password_link(user, created_by):
         token_hash=hash_token(token),
         created_by=created_by,
         expires_at=timezone.now() + timedelta(
-            hours=settings.PASSWORD_LINK_HOURS),
+            hours=SecurityParameters.load().password_link_hours),
     )
     return link, token
+
+
+def link_hours(link):
+    """Hours from the creation of link to its expiry, as the email says
+    them: the parameter may change after the link is created."""
+    seconds = (link.expires_at - link.created_at).total_seconds()
+    return max(1, round(seconds / 3600))
 
 
 LINK_EMAILS = {
@@ -133,7 +180,7 @@ def send_link_email(link, token):
         f'{intro}\n\n'
         f'{link_url(token)}\n\n'
         f'Su código de usuario es {user.username}.\n\n'
-        f'El enlace vence en {settings.PASSWORD_LINK_HOURS} horas y sirve '
+        f'El enlace vence en {link_hours(link)} horas y sirve '
         'una sola vez. Nadie de LabLend le pedirá su contraseña.\n\n'
         'Si no esperaba este correo, avise al administrador de seguridad.\n'
     )
@@ -188,6 +235,7 @@ def use_link(token, password):
 def register_failed_login(username):
     """Count a failed login for the account with username, if it exists
     and is not locked yet, and lock it on the last allowed attempt (D23).
+    How many attempts are allowed is a security parameter (D33).
 
     Returns the account if this attempt locked it, else None. The counter
     is updated in the database, so simultaneous attempts all count.
@@ -197,7 +245,8 @@ def register_failed_login(username):
                            + 1):
         return None
     newly_locked = accounts.filter(
-        failed_login_attempts__gte=settings.LOGIN_MAX_FAILED_ATTEMPTS,
+        failed_login_attempts__gte=(
+            SecurityParameters.load().login_max_failed_attempts),
     ).update(locked_at=timezone.now())
     return User.objects.get(username=username) if newly_locked else None
 

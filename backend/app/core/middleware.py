@@ -28,8 +28,10 @@ PASSWORD_EXPIRED_MESSAGE = ('Su contraseña venció. Cámbiela para continuar: '
 # (D21): ver y cambiar su contraseña en su perfil, y cerrar la sesión.
 # También la verificación de estado, que no devuelve datos: la aplicación
 # la usa para saber si hay conexión, y sin ella no podría ni iniciar sesión.
+# Y la política de contraseñas, pública, que la pantalla de cambio muestra
+# para elegir la nueva (D33).
 PASSWORD_EXPIRED_ALLOWED = {'user:me', 'user:logout', 'user:token',
-                            'health_check'}
+                            'health_check', 'user:password-policy'}
 
 
 class PasswordExpiredMiddleware:

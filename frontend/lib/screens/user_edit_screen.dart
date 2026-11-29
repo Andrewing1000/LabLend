@@ -7,6 +7,7 @@ import 'package:frontend/widgets/UserCard.dart';
 import 'package:frontend/widgets/app_nav.dart';
 import 'package:frontend/models/User.dart';
 import 'package:frontend/models/Session.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/services/ContextMessageService.dart';
 
 import '../widgets/user_form.dart';
@@ -154,7 +155,8 @@ class EditUserScreenState extends State<EditUserScreen> {
                             'anterior deja de servir.'
                         : 'El administrador nunca ve ni escribe contraseñas. Si la persona '
                             'la olvidó, genere un enlace de restablecimiento: se envía a su '
-                            'correo, vence en 24 horas y sirve una sola vez.',
+                            'correo, vence en ${PasswordPolicy.current.value.linkHours} '
+                            'horas y sirve una sola vez.',
                     style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: AppSpacing.lg),

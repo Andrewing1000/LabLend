@@ -11,8 +11,8 @@ from django.utils.translation import gettext as _
 from rest_framework import serializers
 
 
-from core.models import (Permission, Role, Session, SecurityEvent, area_of,
-                         isSecurityAccount,
+from core.models import (Permission, Role, Session, SecurityEvent,
+                         SecurityParameters, area_of, isSecurityAccount,
                          roleNames, roles_area, username_part)
 from core.permissions import has_permission
 from core.rbac import SECURITY_AREA
@@ -67,7 +67,9 @@ class UserSerializer(serializers.ModelSerializer):
                   'activation_pending', 'is_locked', 'password_expired',
                   'password_expires_at']
         extra_kwargs = {
-            'password': {'write_only': True, 'min_length': 12},
+            # La longitud mínima la exige la política, que es un parámetro
+            # de seguridad (D33), no un número fijo en el serializer.
+            'password': {'write_only': True},
             'email': {'required':False},
             'is_active': {'read_only': True},
         }
@@ -312,6 +314,60 @@ class PasswordLinkUseSerializer(PasswordLinkSerializer):
     """Token of a password link and the new password (D24)."""
     password = serializers.CharField(
         style={'input_type': 'password'}, trim_whitespace=False)
+
+
+def parameter_limits():
+    """{field: {label, min, max}} of every security parameter (D33), so
+    the app shows each range without repeating it."""
+    limits = {}
+    for name in SecurityParameters.PARAMETER_FIELDS:
+        field = SecurityParameters._meta.get_field(name)
+        bounds = {type(v).__name__: v.limit_value for v in field.validators}
+        limits[name] = {'label': str(field.verbose_name),
+                        'min': bounds['MinValueValidator'],
+                        'max': bounds['MaxValueValidator']}
+    return limits
+
+
+class SecurityParametersSerializer(serializers.ModelSerializer):
+    """The security parameters as the security admin sees and changes
+    them (D33). The model's minimums and maximums are checked here too,
+    with its rules between fields."""
+
+    updated_by = serializers.SlugRelatedField(slug_field='username',
+                                              read_only=True)
+
+    class Meta:
+        model = SecurityParameters
+        fields = SecurityParameters.PARAMETER_FIELDS + ['updated_at',
+                                                        'updated_by']
+        read_only_fields = ['updated_at', 'updated_by']
+
+    def validate(self, attrs):
+        parameters = SecurityParameters(**{
+            name: attrs.get(name, getattr(self.instance, name))
+            for name in SecurityParameters.PARAMETER_FIELDS})
+        try:
+            parameters.clean()
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.message_dict)
+        return attrs
+
+
+class PasswordPolicySerializer(serializers.ModelSerializer):
+    """The parameters anyone may see (D33): the app shows them on the
+    login page, the password link page and the profile. The per-minute
+    limits are left out: no screen needs them."""
+
+    class Meta:
+        model = SecurityParameters
+        fields = ['password_max_age_days', 'password_expiry_warning_days',
+                  'password_history_count', 'password_min_letters',
+                  'password_min_lowercase', 'password_min_uppercase',
+                  'password_min_digits', 'password_min_special',
+                  'password_link_hours', 'login_max_failed_attempts',
+                  'session_minutes']
+        read_only_fields = fields
 
 
 class PermissionSerializer(serializers.ModelSerializer):

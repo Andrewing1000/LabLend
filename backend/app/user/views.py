@@ -9,8 +9,8 @@ from rest_framework.settings import api_settings
 from rest_framework import pagination
 from rest_framework import status
 
-from core.models import (PasswordLink, Permission,
-                         Role, SecurityEvent, isSecurityAccount, roleNames)
+from core.models import (PasswordLink, Permission, Role, SecurityEvent,
+                         SecurityParameters, isSecurityAccount, roleNames)
 from core.permissions import AUTHENTICATED, has_permission
 from core.audit import record_event, safe_attempted_username
 from django.contrib.auth import login, logout, update_session_auth_hash
@@ -30,13 +30,16 @@ from user.serializers import (
     ManageUserSerializer,
     PasswordLinkSerializer,
     PasswordLinkUseSerializer,
+    PasswordPolicySerializer,
     PermissionSerializer,
     ProfileSerializer,
     ResetLinkRequestSerializer,
     RoleSerializer,
     SecurityEventSerializer,
+    SecurityParametersSerializer,
     SessionSerializer,
     HealthCheckSerializer,
+    parameter_limits,
 )
 
 from user.filters import SecurityEventFilter, UserFilter
@@ -222,6 +225,10 @@ class CreateTokenView(ObtainAuthToken):
 
         register_successful_login(user)
         login(request, user)
+        # La duración de la sesión es un parámetro de seguridad (D33); se
+        # fija al abrirla, así que un cambio rige para las sesiones nuevas.
+        request.session.set_expiry(
+            SecurityParameters.load().session_minutes * 60)
         logIn(request.user)
         record_event(SecurityEvent.LOGIN, request, actor=user)
         # Con la contraseña vencida (D21) la sesión se abre, pero el
@@ -542,3 +549,58 @@ class ListPermissionsView(generics.ListAPIView):
     serializer_class = PermissionSerializer
     required_permission = 'ver_roles'
     queryset = Permission.objects.all()
+
+
+class SecurityParametersView(generics.RetrieveUpdateAPIView):
+    """See and change the security parameters (D33).
+
+    Only with configurar_parametros, a security permission. The response
+    also carries the allowed range of each parameter, so the app shows it
+    without repeating it. Every change is in the security event log with
+    the previous and the new values; the minimums keep the policy from
+    being weakened below what it requires.
+    """
+    serializer_class = SecurityParametersSerializer
+    required_permission = 'configurar_parametros'
+    http_method_names = ['get', 'patch', 'head', 'options']
+
+    def get_object(self):
+        return SecurityParameters.load()
+
+    def retrieve(self, request, *args, **kwargs):
+        response = super().retrieve(request, *args, **kwargs)
+        response.data['limits'] = parameter_limits()
+        return response
+
+    def perform_update(self, serializer):
+        before = {name: getattr(serializer.instance, name)
+                  for name in SecurityParameters.PARAMETER_FIELDS}
+        serializer.save(updated_by=self.request.user)
+        after = {name: getattr(serializer.instance, name)
+                 for name in SecurityParameters.PARAMETER_FIELDS}
+        changes = account_changes(before, after)
+        if changes:
+            record_event(SecurityEvent.PARAMETERS_UPDATED, self.request,
+                         cambios=changes)
+
+    def update(self, request, *args, **kwargs):
+        response = super().update(request, *args, **kwargs)
+        response.data['limits'] = parameter_limits()
+        return response
+
+
+class PasswordPolicyView(views.APIView):
+    """The parameters the app shows to everyone (D33): password rules,
+    expiry, link validity, attempts before the lock and session length.
+
+    Public: the login page and the password link page need them before
+    there is a session. They are not secrets; the per-minute limits are
+    left out because no screen shows them.
+    """
+    serializer_class = PasswordPolicySerializer
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        return Response(
+            PasswordPolicySerializer(SecurityParameters.load()).data)

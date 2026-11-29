@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/models/PasswordLink.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/themes/AppTheme.dart';
 
 /// Informa al administrador de seguridad a qué correo se envió el enlace de
@@ -60,7 +61,8 @@ Future<void> showPasswordLinkDialog(
             if (link.emailSent) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Vence en 24 horas y sirve una sola vez. Si no llega, '
+                'Vence en ${PasswordPolicy.current.value.linkHours} horas y sirve '
+                'una sola vez. Si no llega, '
                 'genere otro desde la edición de la cuenta: el anterior '
                 'dejará de funcionar.',
                 style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.textMuted),

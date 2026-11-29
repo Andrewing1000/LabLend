@@ -4,7 +4,7 @@ The single permission check of the API (D16).
 Every request goes through RolePermission (DEFAULT_PERMISSION_CLASSES):
 it requires an open session and the permission of the function the view
 declares in required_permission. Only the public views (catalog, login,
-password links, health check) replace it with AllowAny.
+password links, password policy, health check) replace it with AllowAny.
 """
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework.permissions import SAFE_METHODS, BasePermission

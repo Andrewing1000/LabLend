@@ -11,6 +11,7 @@ class AppPermission {
   static const verBitacoras = 'ver_bitacoras';
   static const verRoles = 'ver_roles';
   static const gestionarRoles = 'gestionar_roles';
+  static const configurarParametros = 'configurar_parametros';
   static const gestionarInventario = 'gestionar_inventario';
   static const registrarPrestamos = 'registrar_prestamos';
   static const verTodosPrestamos = 'ver_todos_prestamos';

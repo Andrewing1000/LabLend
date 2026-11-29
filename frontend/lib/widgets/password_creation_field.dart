@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/themes/AppTheme.dart';
 
 /// Una regla de la política de contraseñas que se puede revisar en el cliente.
@@ -11,10 +12,10 @@ class PasswordRule {
 /// Campo para elegir una contraseña nueva: muestra en vivo qué reglas de la
 /// política se cumplen y un medidor de seguridad.
 ///
-/// Las reglas son las mismas que valida el servidor (ver
-/// docs/politica-contrasenas.md). Las que dependen de la cuenta (que no sea
-/// común, ni parecida al usuario, ni una de las 5 últimas) solo las revisa el
-/// servidor.
+/// Las reglas son las mismas que valida el servidor, con los mínimos de la
+/// política vigente (D33, ver docs/politica-contrasenas.md). Las que dependen
+/// de la cuenta (que no sea común, ni parecida al usuario, ni una de las
+/// últimas) solo las revisa el servidor.
 class PasswordCreationField extends StatefulWidget {
   final TextEditingController controller;
   final String hintText;
@@ -33,18 +34,39 @@ class PasswordCreationField extends StatefulWidget {
   /// cuentan.
   static const String specialCharacters = '~!@#\$%^&*()_+{}":;\'[]';
 
-  static final List<PasswordRule> rules = [
-    PasswordRule('Al menos 12 letras',
-        (p) => RegExp(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]').allMatches(p).length >= 12),
-    PasswordRule('Una letra mayúscula', (p) => RegExp(r'[A-ZÁÉÍÓÚÜÑ]').hasMatch(p)),
-    PasswordRule('Una letra minúscula', (p) => RegExp(r'[a-záéíóúüñ]').hasMatch(p)),
-    PasswordRule('Un número', (p) => RegExp(r'\d').hasMatch(p)),
-    PasswordRule('Un símbolo: ~ ! @ # \$ % ^ & * ( ) _ + { } " : ; \' [ ]',
-        (p) => p.split('').any(specialCharacters.contains)),
-  ];
+  /// Reglas de la política vigente (D33): los mínimos los configura el
+  /// administrador de seguridad, así que se arman cada vez.
+  static List<PasswordRule> get rules {
+    final policy = PasswordPolicy.current.value;
+    int matches(String pattern, String p) => RegExp(pattern).allMatches(p).length;
+    String capitalized(String text) => text[0].toUpperCase() + text.substring(1);
+    return [
+      PasswordRule('Al menos ${policy.minLetters} letras',
+          (p) => matches(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]', p) >= policy.minLetters),
+      PasswordRule(
+          capitalized(PasswordPolicy.count(
+              policy.minUppercase, 'una letra mayúscula', 'letras mayúsculas')),
+          (p) => matches(r'[A-ZÁÉÍÓÚÜÑ]', p) >= policy.minUppercase),
+      PasswordRule(
+          capitalized(PasswordPolicy.count(
+              policy.minLowercase, 'una letra minúscula', 'letras minúsculas')),
+          (p) => matches(r'[a-záéíóúüñ]', p) >= policy.minLowercase),
+      PasswordRule(
+          capitalized(PasswordPolicy.count(policy.minDigits, 'un número', 'números')),
+          (p) => matches(r'\d', p) >= policy.minDigits),
+      PasswordRule(
+          '${capitalized(PasswordPolicy.count(policy.minSpecial, 'un símbolo', 'símbolos'))}: '
+          '~ ! @ # \$ % ^ & * ( ) _ + { } " : ; \' [ ]',
+          (p) => p.split('').where(specialCharacters.contains).length >= policy.minSpecial),
+    ];
+  }
 
   /// Cumple todas las reglas que se revisan en el cliente.
-  bool isValid(String password) => rules.every((rule) => rule.test(password));
+  static bool meetsPolicy(String password) =>
+      rules.every((rule) => rule.test(password));
+
+  /// Cumple todas las reglas que se revisan en el cliente.
+  bool isValid(String password) => meetsPolicy(password);
 
   /// Seguridad estimada de 0 a 1: reglas cumplidas, largo y variedad, con
   /// penalización por repeticiones y secuencias (aaa, abc, 123).

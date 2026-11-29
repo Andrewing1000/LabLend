@@ -9,6 +9,7 @@ import 'package:frontend/services/ContextMessageService.dart';
 import 'Inventory.dart';
 import 'LoanService.dart';
 import 'Role.dart';
+import 'SecurityParameters.dart';
 import 'User.dart';
 import 'package:flutter/material.dart';
 
@@ -85,7 +86,8 @@ class SessionManager with ChangeNotifier {
   /// Recupera la sesión al recargar la página. La cookie de sesión es
   /// HttpOnly (D7): la aplicación no puede leerla, pero el navegador la
   /// envía, así que se pregunta al servidor quién es el usuario. Si la
-  /// sesión venció (15 minutos) o no hay, se sigue como visitante sin avisar.
+  /// sesión venció (su duración es un parámetro de seguridad, D33) o no hay,
+  /// se sigue como visitante sin avisar.
   /// Aviso de que la contraseña está por vencer (D21): se da al entrar,
   /// para que el usuario la cambie antes de que el sistema lo obligue.
   void _warnPasswordExpiry(User user) {
@@ -110,6 +112,21 @@ class SessionManager with ChangeNotifier {
       }
     } on DioException catch (_) {
       // Sin sesión (403) o sin conexión: queda como visitante.
+    }
+  }
+
+  /// Vuelve a pedir los datos de la cuenta abierta. Al cambiar la vigencia
+  /// de las contraseñas (D33) cambia también la fecha de vencimiento propia.
+  Future<void> refreshUser() async {
+    if (_session is AnonymousSession) return;
+    try {
+      final response = await httpHandler.getRequest('/user/me/');
+      if (response.data is Map<String, dynamic>) {
+        _session.user.updateData(newUser: User.fromJson(response.data));
+        notifyListeners();
+      }
+    } on DioException catch (_) {
+      // Si falla, se conserva lo anterior hasta el próximo inicio de sesión.
     }
   }
 
@@ -300,11 +317,13 @@ class SessionManager with ChangeNotifier {
       return false;
     }
     _session.user.passwordExpired = false;
-    // La contraseña nueva empieza otros 90 días: el servidor devuelve la fecha.
+    // La contraseña nueva empieza un plazo nuevo (D21, D33): el servidor
+    // devuelve la fecha.
     final expiresAt = data is Map ? data['password_expires_at'] : null;
     _session.user.passwordExpiresAt = expiresAt is String
         ? DateTime.tryParse(expiresAt)?.toLocal()
-        : DateTime.now().add(const Duration(days: 90));
+        : DateTime.now()
+            .add(Duration(days: PasswordPolicy.current.value.maxAgeDays));
     notification(notification: 'Contraseña cambiada');
     notifyListeners();
     return true;

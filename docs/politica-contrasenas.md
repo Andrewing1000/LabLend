@@ -78,7 +78,7 @@ Nadie puede ver la contraseña de una cuenta, tampoco los administradores. Por e
 | La sesión expira a los 15 minutos | Implementado |
 | Mensaje genérico que no revela si la cuenta existe (D12) | Implementado |
 | La cuenta se bloquea al tercer inicio de sesión fallido seguido; un inicio exitoso reinicia el conteo. Bloqueada, no entra ni con la contraseña correcta y recibe la misma respuesta genérica, que no revela el bloqueo. Se desbloquea al elegir una contraseña nueva con un enlace de restablecimiento (sección 5) o, si es de administrador de seguridad, con `changepassword` en el servidor (D23) | Implementado |
-| La contraseña vence a los 90 días de elegida (`PASSWORD_MAX_AGE_DAYS`), también si se eligió con un enlace. Con la contraseña vencida se puede iniciar sesión, pero el servidor responde 403 (`password_expired`) a todo salvo el cambio de contraseña en `/user/me/`, el cierre de sesión y la verificación de estado, hasta que el usuario la cambie. La aplicación muestra "Su contraseña venció" y no deja hacer otra cosa (D21) | Implementado |
+| La contraseña vence a los 90 días de elegida (valor por omisión, configurable, ver sección 6), también si se eligió con un enlace. Con la contraseña vencida se puede iniciar sesión, pero el servidor responde 403 (`password_expired`) a todo salvo el cambio de contraseña en `/user/me/`, el cierre de sesión y la verificación de estado, hasta que el usuario la cambie. La aplicación muestra "Su contraseña venció" y no deja hacer otra cosa (D21) | Implementado |
 | Cambiar la contraseña propia exige la contraseña actual, con un límite de 3 intentos por minuto por usuario (respuesta 429); un intento con la contraseña actual incorrecta queda en la bitácora de seguridad. El correo de una cuenta no se puede cambiar. Así una sesión robada no basta para tomar la cuenta, ni para adivinar la contraseña fuera del límite del login (D14) | Implementado |
 
 ## 5. Cuentas nuevas y contraseñas olvidadas: enlaces de activación y de restablecimiento (D26, D24)
@@ -103,11 +103,40 @@ La cuenta guarda cuándo eligió su contraseña (`password_changed_at`): vacío 
 
 La creación de la cuenta, cada enlace generado, la activación y la contraseña restablecida quedan en la bitácora de seguridad, sin el enlace. El enlace usa la dirección de la aplicación web definida en `FRONTEND_URL` (ver README). El botón "Recuperar contraseña" de la pantalla de inicio de sesión explica que se debe pedir el enlace al administrador de seguridad.
 
-## 6. Pendiente
+## 6. Parámetros configurables (D33)
+
+Los números de esta política son los valores por omisión. El administrador de seguridad los cambia desde la pantalla **Parámetros** de la aplicación (permiso `configurar_parametros`), sin modificar el código ni reiniciar el servidor. Cada parámetro tiene un rango: el mínimo impide configurar una política más débil que la de este documento, y el máximo impide valores absurdos.
+
+| Parámetro | Por omisión | Rango |
+| --- | --- | --- |
+| Vigencia de la contraseña | 90 días | 30 a 365 |
+| Aviso antes del vencimiento | 7 días | 1 a 30, siempre menos que la vigencia |
+| Contraseñas que no se pueden repetir (la actual incluida) | 5 | 5 a 24 |
+| Mínimo de letras | 12 | 12 a 64, nunca menos que minúsculas más mayúsculas |
+| Mínimo de minúsculas, de mayúsculas, de dígitos y de caracteres especiales | 1 de cada uno | 1 a 10 |
+| Vigencia de los enlaces de activación y de restablecimiento | 24 horas | 1 a 72 |
+| Intentos fallidos antes del bloqueo | 3 | 1 a 10 |
+| Intentos de inicio de sesión por minuto | 3 | 1 a 10 |
+| Intentos con la contraseña actual por minuto | 3 | 1 a 10 |
+| Duración de la sesión | 15 minutos | 5 a 120 |
+
+Cómo se aplica cada cambio:
+
+- Rige de inmediato: el servidor lee los parámetros cada vez que valida una contraseña, cuenta un intento o abre una sesión.
+- Las reglas de complejidad y el historial se exigen desde la próxima contraseña que se elija; las contraseñas actuales no se invalidan.
+- La vigencia se recalcula para todas las contraseñas desde la fecha en que se eligieron: acortarla puede dejar vencidas algunas al instante.
+- Los enlaces y las sesiones que ya existen conservan la duración con la que se crearon.
+- Si se sube el historial, cuenta desde entonces, porque el sistema solo guardaba las contraseñas que exigía el valor anterior.
+- La aplicación muestra en sus textos y reglas los valores vigentes, que pide al servidor (`/user/password-policy/`).
+- Cada cambio queda en la bitácora de seguridad con los valores anteriores y los nuevos.
+
+Quedan fijos, a propósito: el algoritmo Argon2id y sus parámetros, las iteraciones del hash del historial y la lista de caracteres especiales.
+
+## 7. Pendiente
 
 - Ampliar la lista de caracteres especiales.
 
-## 7. Verificación
+## 8. Verificación
 
 Las pruebas de `backend/app/user/tests/test_password_policy.py` comprueban cada regla por separado: cada contraseña de prueba incumple una sola regla y debe rechazarse solo por ella. También comprueban el límite de 11 y 12 letras, los símbolos que no cuentan como especiales y la creación de cuentas con contraseñas débiles. Si una regla se quitara de la configuración, su prueba fallaría.
 
@@ -124,3 +153,5 @@ Las pruebas de `backend/app/user/tests/test_activation_link.py` comprueban que u
 Las pruebas de `backend/app/user/tests/test_lockout.py` comprueban que dos fallos no bloquean y el tercero sí, que bloqueada la cuenta rechaza la contraseña correcta con la misma respuesta que un código inexistente, que un inicio exitoso reinicia el conteo, que el bloqueo queda una sola vez en la bitácora, que un enlace de restablecimiento la desbloquea, que `changepassword` desbloquea a un administrador de seguridad y que el administrador ve el bloqueo.
 
 Las pruebas de `backend/app/user/tests/test_password_expiry.py` comprueban que la contraseña vence después de 90 días y no antes, que una cuenta pendiente de activación no vence, que con la contraseña vencida el inicio de sesión lo informa y queda en la bitácora, que el servidor rechaza las demás peticiones pero permite ver el perfil, verificar la conexión y cerrar la sesión, que el perfil solo acepta el cambio de contraseña, que el cambio pide la actual y respeta el historial, que después del cambio la misma sesión vuelve a usar la API, y que una contraseña elegida con un enlace reinicia los 90 días.
+
+Las pruebas de `backend/app/user/tests/test_security_parameters.py` comprueban que los parámetros empiezan con los valores de esta política, que solo el administrador de seguridad los ve y los cambia, que cada cambio queda en la bitácora con los valores anteriores y los nuevos (y que guardar los mismos valores no deja evento), que se rechazan los valores fuera de rango y los que debilitan la política, que el aviso debe darse antes del vencimiento, que los parámetros no se pueden eliminar, y que la política pública no muestra los límites por minuto y se puede leer con la contraseña vencida. También comprueban que cada parámetro cambia de inmediato lo que hace el sistema: el vencimiento, los mínimos de letras, dígitos y símbolos, el mensaje del historial, los intentos antes del bloqueo, el límite por minuto, la duración de la sesión y la de los enlaces.

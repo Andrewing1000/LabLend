@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/models/Session.dart';
 import 'package:frontend/models/PasswordLink.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 
 
 
@@ -20,8 +21,9 @@ abstract class User extends ChangeNotifier{
   bool isLocked = false;
   /// La contraseña venció (D21): debe cambiarla antes de seguir.
   bool passwordExpired = false;
-  /// Cuándo vence la contraseña (90 días después de elegirla, D21). Null si
-  /// la cuenta todavía no tiene contraseña.
+  /// Cuándo vence la contraseña (D21), según la vigencia que configura el
+  /// administrador de seguridad (D33). Null si la cuenta todavía no tiene
+  /// contraseña.
   DateTime? passwordExpiresAt;
 
   /// Días que le quedan a la contraseña; negativo si ya venció.
@@ -29,11 +31,13 @@ abstract class User extends ChangeNotifier{
       ? null
       : (passwordExpiresAt!.difference(DateTime.now()).inHours / 24).ceil();
 
-  /// Faltan [passwordWarningDays] días o menos para que venza: se avisa.
-  static const int passwordWarningDays = 7;
+  /// Faltan los días de aviso de la política (D33) o menos para que venza:
+  /// se avisa.
   bool get passwordExpiresSoon {
     final days = passwordDaysLeft;
-    return !passwordExpired && days != null && days <= passwordWarningDays;
+    return !passwordExpired &&
+        days != null &&
+        days <= PasswordPolicy.current.value.expiryWarningDays;
   }
   /// Nombres de todos los roles de la cuenta (D15).
   List<String> roles;
@@ -149,6 +153,7 @@ abstract class User extends ChangeNotifier{
     activationPending = newUser.activationPending;
     isLocked = newUser.isLocked;
     passwordExpired = newUser.passwordExpired;
+    passwordExpiresAt = newUser.passwordExpiresAt;
     notifyListeners();
   }
 }

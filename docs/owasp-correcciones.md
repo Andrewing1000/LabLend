@@ -232,20 +232,20 @@ Es la categoría con más correcciones: la identidad se verificaba mal en casi t
 ### D21 — Las contraseñas no vencían
 
 - **Qué hicimos:** vencen a los 90 días. Un middleware revisa **cada petición** y, con la contraseña vencida, solo deja cambiarla o cerrar la sesión; la aplicación muestra una pantalla que no se puede cerrar.
-- **Dónde:** [settings.py:309](../backend/app/app/settings.py#L309) (`PASSWORD_MAX_AGE_DAYS`), [core/middleware.py:35](../backend/app/core/middleware.py#L35) (`PasswordExpiredMiddleware`), [core/models.py:250](../backend/app/core/models.py#L250) (`set_password` reinicia el plazo), [ChangePasswordPage.dart](../frontend/lib/screens/ChangePasswordPage.dart).
+- **Dónde:** [core/models.py](../backend/app/core/models.py) (`password_expires_at`, que lee la vigencia de `SecurityParameters`, D33), [core/middleware.py:35](../backend/app/core/middleware.py#L35) (`PasswordExpiredMiddleware`), [core/models.py:250](../backend/app/core/models.py#L250) (`set_password` reinicia el plazo), [ChangePasswordPage.dart](../frontend/lib/screens/ChangePasswordPage.dart).
 - **Prueba:** [test_password_expiry.py](../backend/app/user/tests/test_password_expiry.py).
 
 ### D22 — Historial de contraseñas sin configurar
 
 - **Qué hicimos:** no se pueden reutilizar las últimas 5 contraseñas (la actual y las 4 anteriores) en ningún camino de cambio.
-- **Dónde:** [settings.py:164](../backend/app/app/settings.py#L164) (`last_passwords: 5`), [core/passwords.py:35](../backend/app/core/passwords.py#L35) (`PasswordHistoryValidator`).
+- **Dónde:** [core/passwords.py](../backend/app/core/passwords.py) (`PasswordHistoryValidator`, que lee cuántas contraseñas guardar de `SecurityParameters`, D33).
 - **Prueba:** [test_password_history.py](../backend/app/user/tests/test_password_history.py).
 
 ### D23 — Sin bloqueo de cuenta
 
 - **Problema:** solo había un límite de 3 intentos por minuto que se reiniciaba solo, así que se podían probar contraseñas indefinidamente.
 - **Qué hicimos:** la cuenta se bloquea al tercer intento fallido seguido. El contador se actualiza en la base de datos, así que los intentos simultáneos también cuentan. Una cuenta bloqueada no entra ni con la contraseña correcta y se desbloquea con un enlace de restablecimiento.
-- **Dónde:** [settings.py:306](../backend/app/app/settings.py#L306) (`LOGIN_MAX_FAILED_ATTEMPTS`), [core/passwords.py:141](../backend/app/core/passwords.py#L141) (`register_failed_login`), [core/passwords.py:158](../backend/app/core/passwords.py#L158) (`is_locked`), [user/views.py:207](../backend/app/user/views.py#L207) (rechazo en el login).
+- **Dónde:** [core/passwords.py](../backend/app/core/passwords.py) (`register_failed_login`, que lee el número de intentos de `SecurityParameters`, D33, e `is_locked`), [user/views.py:207](../backend/app/user/views.py#L207) (rechazo en el login).
 - **Prueba:** [test_lockout.py](../backend/app/user/tests/test_lockout.py).
 
 ### D24 — Sin desbloqueo ni recuperación de contraseña

@@ -17,6 +17,7 @@ from core.rbac import (AREAS, LAB_ADMIN, LAB_ASSIST, SEC_ADMIN,
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 from django.utils import timezone
 
@@ -259,20 +260,20 @@ class User(AbstractBaseUser):
     @property
     def password_expires_at(self):
         """When the password expires (D21), so the app can warn before it
-        does. None while the account is pending activation."""
+        does. None while the account is pending activation. The validity
+        is a security parameter (D33): changing it moves the expiry of
+        every password, counted from when it was chosen."""
         if self.password_changed_at is None:
             return None
         return self.password_changed_at + timedelta(
-            days=settings.PASSWORD_MAX_AGE_DAYS)
+            days=SecurityParameters.load().password_max_age_days)
 
     @property
     def password_expired(self):
-        """The password was chosen more than PASSWORD_MAX_AGE_DAYS ago
-        (D21). An account pending activation has no password to expire."""
-        if self.password_changed_at is None:
-            return False
-        max_age = timedelta(days=settings.PASSWORD_MAX_AGE_DAYS)
-        return timezone.now() - self.password_changed_at > max_age
+        """The password is older than its validity (D21, D33). An account
+        pending activation has no password to expire."""
+        expires_at = self.password_expires_at
+        return expires_at is not None and timezone.now() > expires_at
 
     @property
     def is_locked(self):
@@ -338,6 +339,7 @@ class SecurityEvent(models.Model):
     ROLE_CREATED = 'rol_creado'
     ROLE_UPDATED = 'rol_modificado'
     ROLE_DELETED = 'rol_eliminado'
+    PARAMETERS_UPDATED = 'parametros_modificados'
 
     EVENT_TYPES = [
         (LOGIN, 'Inicio de sesión'),
@@ -361,6 +363,7 @@ class SecurityEvent(models.Model):
         (ROLE_CREATED, 'Rol creado'),
         (ROLE_UPDATED, 'Rol modificado'),
         (ROLE_DELETED, 'Rol eliminado'),
+        (PARAMETERS_UPDATED, 'Parámetros de seguridad modificados'),
     ]
 
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -419,6 +422,92 @@ class PasswordLink(models.Model):
 
     def is_valid(self):
         return self.used_at is None and timezone.now() < self.expires_at
+
+
+def bounded(default, minimum, maximum, label):
+    """A parameter with its allowed range. The minimums keep the policy
+    from being weakened below what it requires (D33)."""
+    return models.PositiveSmallIntegerField(
+        default=default, verbose_name=label,
+        validators=[MinValueValidator(minimum), MaxValueValidator(maximum)])
+
+
+class SecurityParameters(models.Model):
+    """Security parameters the security admin changes from the app (D33).
+
+    A single row (pk=1). The defaults are the values the policy requires,
+    and the minimums and maximums of each field keep the policy from being
+    weakened below them. Every change is in the security event log.
+    """
+
+    password_max_age_days = bounded(
+        90, 30, 365, 'Vigencia de la contraseña (días)')
+    password_expiry_warning_days = bounded(
+        7, 1, 30, 'Aviso antes del vencimiento (días)')
+    password_history_count = bounded(
+        5, 5, 24, 'Contraseñas que no se pueden repetir')
+    password_min_letters = bounded(12, 12, 64, 'Mínimo de letras')
+    password_min_lowercase = bounded(1, 1, 10, 'Mínimo de minúsculas')
+    password_min_uppercase = bounded(1, 1, 10, 'Mínimo de mayúsculas')
+    password_min_digits = bounded(1, 1, 10, 'Mínimo de dígitos')
+    password_min_special = bounded(
+        1, 1, 10, 'Mínimo de caracteres especiales')
+    password_link_hours = bounded(
+        24, 1, 72, 'Vigencia de los enlaces de contraseña (horas)')
+    login_max_failed_attempts = bounded(
+        3, 1, 10, 'Intentos fallidos antes del bloqueo')
+    login_attempts_per_minute = bounded(
+        3, 1, 10, 'Intentos de inicio de sesión por minuto')
+    current_password_attempts_per_minute = bounded(
+        3, 1, 10, 'Intentos con la contraseña actual por minuto')
+    session_minutes = bounded(15, 5, 120, 'Duración de la sesión (minutos)')
+
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
+                                   blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+
+    PARAMETER_FIELDS = [
+        'password_max_age_days', 'password_expiry_warning_days',
+        'password_history_count', 'password_min_letters',
+        'password_min_lowercase', 'password_min_uppercase',
+        'password_min_digits', 'password_min_special',
+        'password_link_hours', 'login_max_failed_attempts',
+        'login_attempts_per_minute', 'current_password_attempts_per_minute',
+        'session_minutes',
+    ]
+
+    class Meta:
+        verbose_name = 'parámetros de seguridad'
+
+    @classmethod
+    def load(cls):
+        """The current parameters; the defaults until someone changes
+        them."""
+        return cls.objects.get_or_create(pk=1)[0]
+
+    def clean(self):
+        errors = {}
+        if (self.password_expiry_warning_days
+                >= self.password_max_age_days):
+            errors['password_expiry_warning_days'] = (
+                'El aviso debe darse antes del vencimiento: use menos días '
+                'que la vigencia de la contraseña.')
+        if (self.password_min_lowercase + self.password_min_uppercase
+                > self.password_min_letters):
+            errors['password_min_letters'] = (
+                'El mínimo de letras no puede ser menor que la suma de '
+                'minúsculas y mayúsculas.')
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionDenied(
+            'Los parámetros de seguridad no se pueden eliminar.')
 
 
 class Session(models.Model):

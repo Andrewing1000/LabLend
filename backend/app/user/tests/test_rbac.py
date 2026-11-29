@@ -30,6 +30,7 @@ Users = get_user_model().objects
 PUBLIC_VIEWS = {
     'ListBrandsView', 'ListCategoriesView', 'ListItemsView',
     'CreateTokenView', 'PasswordLinkCheckView', 'PasswordLinkUseView',
+    'PasswordPolicyView',
     'HealthCheck', 'SpectacularAPIView', 'SpectacularSwaggerView',
 }
 

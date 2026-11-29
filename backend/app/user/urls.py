@@ -28,5 +28,9 @@ urlpatterns = [
          name='password-link'),
     path('permissions/', views.ListPermissionsView.as_view(),
          name='permissions'),
+    path('security-parameters/', views.SecurityParametersView.as_view(),
+         name='security-parameters'),
+    path('password-policy/', views.PasswordPolicyView.as_view(),
+         name='password-policy'),
     path('', include(router.urls)),
 ]

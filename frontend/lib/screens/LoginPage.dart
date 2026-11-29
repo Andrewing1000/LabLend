@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/models/Session.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/themes/AppTheme.dart';
 
 import '../widgets/auth_card.dart';
@@ -100,7 +101,8 @@ class LoginPageState extends State<LoginScreen> {
             children: [
               Flexible(
                 child: Text(
-                  'Tras 3 intentos fallidos la cuenta se bloquea.',
+                  'Tras ${PasswordPolicy.current.value.maxFailedAttempts} intentos '
+                  'fallidos la cuenta se bloquea.',
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
               ),

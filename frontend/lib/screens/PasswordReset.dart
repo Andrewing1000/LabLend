@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/themes/AppTheme.dart';
 
 import '../widgets/auth_card.dart';
@@ -18,7 +19,8 @@ class RecuperarContrasenaScreen extends StatelessWidget {
       icon: Icons.key_outlined,
       title: 'Recuperar contraseña',
       subtitle: 'Por seguridad, las contraseñas no se envían por correo. '
-          'Si la olvidó o su cuenta se bloqueó tras tres intentos fallidos:',
+          'Si la olvidó o su cuenta se bloqueó tras '
+          '${PasswordPolicy.current.value.maxFailedAttempts} intentos fallidos:',
       onClose: onClose,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -27,10 +29,10 @@ class RecuperarContrasenaScreen extends StatelessWidget {
             number: 1,
             text: 'Pida un enlace de restablecimiento al administrador de seguridad.',
           ),
-          const _Step(
+          _Step(
             number: 2,
-            text: 'Abra el enlace que le llegará a su correo: vence en 24 horas y '
-                'sirve una sola vez.',
+            text: 'Abra el enlace que le llegará a su correo: vence en '
+                '${PasswordPolicy.current.value.linkHours} horas y sirve una sola vez.',
           ),
           const _Step(
             number: 3,

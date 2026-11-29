@@ -1,6 +1,7 @@
 import 'Permissions.dart';
 import 'PasswordLink.dart';
 import 'SecurityEvent.dart';
+import 'SecurityParameters.dart';
 import 'Session.dart';
 import 'User.dart';
 import 'package:dio/dio.dart';
@@ -261,6 +262,57 @@ class UserManager {
     } on DioException catch (e) {
       manager.errorNotification(error: '', details: e.response?.data);
       return [];
+    }
+  }
+
+  /// Parámetros de seguridad con su rango permitido (D33), o null si falla.
+  Future<SecurityParameters?> getSecurityParameters() async {
+    if (!await isReady()) return null;
+    if (!allowed(AppPermission.configurarParametros)) return null;
+    if (!await sessionCheck()) return null;
+
+    try {
+      final response =
+          await requestHandler.getRequest('/user/security-parameters/');
+      return SecurityParameters.fromJson(response.data);
+    } on DioException catch (e) {
+      manager.errorNotification(
+          error: 'No se pudieron cargar los parámetros',
+          details: e.response?.data is Map<String, dynamic>
+              ? e.response?.data
+              : null);
+      return null;
+    }
+  }
+
+  /// Guarda los parámetros que cambiaron (D33). Devuelve los parámetros
+  /// guardados, o los errores por campo que respondió el servidor.
+  Future<ParametersSaveResult> updateSecurityParameters(
+      Map<String, int> changes) async {
+    if (!await isReady() ||
+        !allowed(AppPermission.configurarParametros) ||
+        !await sessionCheck()) {
+      return const ParametersSaveResult();
+    }
+
+    try {
+      final response = await requestHandler
+          .patchRequest('/user/security-parameters/', body: changes);
+      // Las pantallas leen la política vigente, y la fecha de vencimiento
+      // propia depende de ella.
+      await PasswordPolicy.refresh();
+      await manager.refreshUser();
+      return ParametersSaveResult(
+          parameters: SecurityParameters.fromJson(response.data));
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      if (e.response?.statusCode == 400 && data is Map<String, dynamic>) {
+        return ParametersSaveResult(errors: data);
+      }
+      manager.errorNotification(
+          error: 'No se pudieron guardar los parámetros',
+          details: data is Map<String, dynamic> ? data : null);
+      return const ParametersSaveResult();
     }
   }
 

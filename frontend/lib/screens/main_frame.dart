@@ -36,6 +36,8 @@ import "SearchLoanPage.dart";
 import "SearchUserPage.dart";
 import "SecurityEventsPage.dart";
 import "RolesPage.dart";
+import "SecurityParametersPage.dart";
+import "../models/SecurityParameters.dart";
 
 class MainFrame extends StatefulWidget {
   ContextMessageService messageService;
@@ -61,6 +63,7 @@ class MainFrameState extends State<MainFrame> {
   late SearchUserPage searchUserPage;
   late SecurityEventsPage securityEventsPage;
   late RolesPage rolesPage;
+  late SecurityParametersPage securityParametersPage;
   late SearchLoanPage searchLoanPage;
   late CreateItemScreen createItemPage;
   late CategoryBrandScreen categoryBrandPage;
@@ -86,6 +89,7 @@ class MainFrameState extends State<MainFrame> {
     searchUserPage = SearchUserPage();
     securityEventsPage = SecurityEventsPage();
     rolesPage = RolesPage();
+    securityParametersPage = SecurityParametersPage();
     searchLoanPage = SearchLoanPage();
     createItemPage = CreateItemScreen();
     categoryBrandPage = CategoryBrandScreen();
@@ -144,6 +148,14 @@ class MainFrameState extends State<MainFrame> {
         page: securityEventsPage,
         permission: AppPermission.verBitacoras,
       ),
+      AppNavItem(
+        label: 'Parámetros',
+        icon: Icons.tune_outlined,
+        selectedIcon: Icons.tune,
+        page: securityParametersPage,
+        // Política de contraseñas, bloqueo y sesiones (D33).
+        permission: AppPermission.configurarParametros,
+      ),
     ];
 
     pageContainer = PageContainer(
@@ -160,6 +172,25 @@ class MainFrameState extends State<MainFrame> {
         itemContext: selectedItem,
         pageManager: pageManager,
         cart: cart);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Los textos y reglas de contraseña salen de la política vigente (D33):
+    // se pide al servidor al abrir la aplicación y se redibuja al llegar.
+    PasswordPolicy.current.addListener(_onPolicyChanged);
+    PasswordPolicy.refresh();
+  }
+
+  @override
+  void dispose() {
+    PasswordPolicy.current.removeListener(_onPolicyChanged);
+    super.dispose();
+  }
+
+  void _onPolicyChanged() {
+    if (mounted) setState(() {});
   }
 
   void _openLogin() => setState(() => onLogin = true);

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:frontend/models/SecurityParameters.dart';
 import 'package:frontend/models/Session.dart';
 import 'package:frontend/models/User.dart';
+import 'package:frontend/widgets/password_creation_field.dart';
 import 'package:frontend/screens/PageBase.dart';
 import 'package:frontend/themes/AppTheme.dart';
 import 'package:frontend/widgets/app_nav.dart';
@@ -152,7 +154,8 @@ class _PasswordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const lifeDays = 90;
+    final policy = PasswordPolicy.current.value;
+    final lifeDays = policy.maxAgeDays;
     final expiresAt = user.passwordExpiresAt;
     final days = user.passwordDaysLeft;
 
@@ -208,7 +211,7 @@ class _PasswordCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             Text(
               'Las contraseñas duran $lifeDays días. Se avisa desde '
-              '${User.passwordWarningDays} días antes; al vencer, el sistema '
+              '${policy.expiryWarningDays} días antes; al vencer, el sistema '
               'pide cambiarla antes de cualquier otra acción.',
               style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.textMuted),
             ),
@@ -253,73 +256,88 @@ class _Policy {
 class _PolicyCard extends StatelessWidget {
   const _PolicyCard();
 
-  static const _valid = 'Laboratorio#2026Ucb';
+  static const _example = 'Laboratorio#2026Ucb';
 
-  static const _policies = [
-    _Policy(
-      icon: Icons.password,
-      title: 'Complejidad',
-      summary: 'Mayúscula, minúscula, número y símbolo. No puede ser común ni parecerse a su usuario o correo.',
-      concept: 'Mezclar distintos tipos de caracteres multiplica las combinaciones posibles, '
-          'así que la contraseña es mucho más difícil de adivinar o de probar por fuerza bruta.',
-      rules: [
-        'Al menos una letra mayúscula y una minúscula.',
-        'Al menos un número.',
-        'Al menos un símbolo de esta lista: ~ ! @ # \$ % ^ & * ( ) _ + { } " : ; \' [ ]',
-        'No puede estar entre unas 20 000 contraseñas comunes.',
-        'No puede tener solo números.',
-        'No puede parecerse a su código de usuario ni a su correo.',
-      ],
-      invalid: [
-        ('laboratorio#2026ucb', 'no tiene mayúsculas'),
-        ('Laboratorio2026Ucb', 'no tiene símbolo'),
-        ('Laboratorio-2026-Ucb', 'el guion (-) no cuenta como símbolo'),
-      ],
-      valid: _valid,
-    ),
-    _Policy(
-      icon: Icons.straighten,
-      title: 'Longitud',
-      summary: 'Al menos 12 letras: con el número y el símbolo, 14 caracteres o más.',
-      concept: 'Cada carácter extra hace crecer exponencialmente el tiempo que tarda un ataque '
-          'de fuerza bruta. Una contraseña larga resiste más que una corta aunque use los mismos tipos de caracteres.',
-      rules: [
-        'Al menos 12 letras.',
-        'Sumando el número y el símbolo obligatorios, el mínimo real es de 14 caracteres.',
-      ],
-      invalid: [
-        ('Laborator#2026Uc', 'tiene 11 letras'),
-        ('Password1234', 'menos de 12 letras, es común y no tiene símbolo'),
-      ],
-      valid: _valid,
-    ),
-    _Policy(
-      icon: Icons.hourglass_bottom,
-      title: 'Tiempo de vida útil',
-      summary: 'Vence a los 90 días. Se avisa 7 días antes y al vencer hay que cambiarla.',
-      concept: 'Cambiar la contraseña cada cierto tiempo limita cuánto le sirve a un atacante '
-          'una contraseña filtrada o adivinada.',
-      rules: [
-        'Cada contraseña dura 90 días desde que se eligió.',
-        'Desde 7 días antes, el sistema avisa al entrar y en Mi perfil.',
-        'Al vencer, el servidor solo permite cambiarla o cerrar la sesión: no deja hacer nada más.',
-        'Para cambiarla pide la contraseña actual y una nueva que cumpla las demás políticas.',
-      ],
-    ),
-    _Policy(
-      icon: Icons.history,
-      title: 'Histórico',
-      summary: 'No puede repetir la actual ni las 4 anteriores.',
-      concept: 'Si se pudiera volver siempre a la misma contraseña, el vencimiento no serviría: '
-          'el historial obliga a usar una realmente nueva.',
-      rules: [
-        'La contraseña nueva no puede ser igual a ninguna de las últimas 5 (la actual y las 4 anteriores).',
-        'Una contraseña más antigua que esas sí se puede volver a usar.',
-        'Del historial solo se guardan resúmenes cifrados (hashes), nunca las contraseñas.',
-        'Se aplica en todo cambio: el propio, por vencimiento y con un enlace.',
-      ],
-    ),
-  ];
+  /// Las políticas con los valores vigentes, que configura el administrador
+  /// de seguridad (D33).
+  static List<_Policy> get _policies {
+    final p = PasswordPolicy.current.value;
+    const count = PasswordPolicy.count;
+    // El ejemplo válido se muestra solo si cumple la política vigente: con
+    // mínimos más altos dejaría de servir.
+    final valid = PasswordCreationField.meetsPolicy(_example) ? _example : null;
+    return [
+      _Policy(
+        icon: Icons.password,
+        title: 'Complejidad',
+        summary: 'Mayúscula, minúscula, número y símbolo. No puede ser común ni parecerse a su usuario o correo.',
+        concept: 'Mezclar distintos tipos de caracteres multiplica las combinaciones posibles, '
+            'así que la contraseña es mucho más difícil de adivinar o de probar por fuerza bruta.',
+        rules: [
+          'Al menos ${count(p.minUppercase, 'una letra mayúscula', 'letras mayúsculas')} y '
+              '${count(p.minLowercase, 'una minúscula', 'minúsculas')}.',
+          'Al menos ${count(p.minDigits, 'un número', 'números')}.',
+          'Al menos ${count(p.minSpecial, 'un símbolo', 'símbolos')} de esta lista: '
+              '~ ! @ # \$ % ^ & * ( ) _ + { } " : ; \' [ ]',
+          'No puede estar entre unas 20 000 contraseñas comunes.',
+          'No puede tener solo números.',
+          'No puede parecerse a su código de usuario ni a su correo.',
+        ],
+        invalid: const [
+          ('laboratorio#2026ucb', 'no tiene mayúsculas'),
+          ('Laboratorio2026Ucb', 'no tiene símbolo'),
+          ('Laboratorio-2026-Ucb', 'el guion (-) no cuenta como símbolo'),
+        ],
+        valid: valid,
+      ),
+      _Policy(
+        icon: Icons.straighten,
+        title: 'Longitud',
+        summary: 'Al menos ${p.minLetters} letras: con los números y los símbolos, '
+            '${p.minLength} caracteres o más.',
+        concept: 'Cada carácter extra hace crecer exponencialmente el tiempo que tarda un ataque '
+            'de fuerza bruta. Una contraseña larga resiste más que una corta aunque use los mismos tipos de caracteres.',
+        rules: [
+          'Al menos ${p.minLetters} letras.',
+          'Sumando los números y los símbolos obligatorios, el mínimo real es de '
+              '${p.minLength} caracteres.',
+        ],
+        invalid: [
+          ('Laborator#2026Uc', 'tiene 11 letras'),
+          ('Password1234', 'menos de ${p.minLetters} letras, es común y no tiene símbolo'),
+        ],
+        valid: valid,
+      ),
+      _Policy(
+        icon: Icons.hourglass_bottom,
+        title: 'Tiempo de vida útil',
+        summary: 'Vence a los ${p.maxAgeDays} días. Se avisa ${p.expiryWarningDays} días '
+            'antes y al vencer hay que cambiarla.',
+        concept: 'Cambiar la contraseña cada cierto tiempo limita cuánto le sirve a un atacante '
+            'una contraseña filtrada o adivinada.',
+        rules: [
+          'Cada contraseña dura ${p.maxAgeDays} días desde que se eligió.',
+          'Desde ${p.expiryWarningDays} días antes, el sistema avisa al entrar y en Mi perfil.',
+          'Al vencer, el servidor solo permite cambiarla o cerrar la sesión: no deja hacer nada más.',
+          'Para cambiarla pide la contraseña actual y una nueva que cumpla las demás políticas.',
+        ],
+      ),
+      _Policy(
+        icon: Icons.history,
+        title: 'Histórico',
+        summary: 'No puede repetir la actual ni las ${p.previousCount} anteriores.',
+        concept: 'Si se pudiera volver siempre a la misma contraseña, el vencimiento no serviría: '
+            'el historial obliga a usar una realmente nueva.',
+        rules: [
+          'La contraseña nueva no puede ser igual a ninguna de las últimas ${p.historyCount} '
+              '(la actual y las ${p.previousCount} anteriores).',
+          'Una contraseña más antigua que esas sí se puede volver a usar.',
+          'Del historial solo se guardan resúmenes cifrados (hashes), nunca las contraseñas.',
+          'Se aplica en todo cambio: el propio, por vencimiento y con un enlace.',
+        ],
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
