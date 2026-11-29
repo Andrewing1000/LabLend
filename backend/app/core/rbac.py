@@ -49,6 +49,9 @@ PERMISSIONS = [
      'Registrar préstamos, y consultar y cerrar los propios', LAB_AREA),
     ('ver_todos_prestamos',
      'Ver y cerrar los préstamos de todos los usuarios', LAB_AREA),
+    ('ver_bitacora_aplicacion',
+     'Consultar la bitácora de aplicación: préstamos e inventario',
+     LAB_AREA),
 ]
 
 SECURITY_PERMISSIONS = [codename for codename, _, area in PERMISSIONS
@@ -66,9 +69,11 @@ DEFAULT_ROLES = {
         'protected': True,
     },
     LAB_ADMIN: {
-        'description': 'Gestiona el inventario y ve todos los préstamos.',
+        'description': 'Gestiona el inventario, ve todos los préstamos y '
+                       'consulta la bitácora de aplicación.',
         'permissions': ['gestionar_inventario', 'registrar_prestamos',
-                        'ver_todos_prestamos'],
+                        'ver_todos_prestamos',
+                        'ver_bitacora_aplicacion'],
         'protected': False,
     },
     LAB_ASSIST: {

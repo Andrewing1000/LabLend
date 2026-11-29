@@ -5,25 +5,79 @@ from .models import Brand, Category, Item
 from .serializers import BrandSerializer, CategorySerializer, ItemSerializer, ItemImageSerializer
 from .filters import ItemFilter
 
+from django.db import transaction
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import permissions
 
-class BrandViewSet(viewsets.ModelViewSet):
+from core.audit import changes, record_app_event, snapshot
+from core.models import ApplicationEvent
+
+
+class InventoryLogMixin:
+    """Records every change to the inventory in the application log (D34).
+
+    The change and its event are saved together: if the event cannot be
+    recorded, the change is undone too.
+    """
+
+    created_event = updated_event = deleted_event = None
+    # Campos cuyo valor anterior y nuevo se guardan al modificar.
+    logged_fields = []
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        record_app_event(self.created_event, self.request, instance,
+                         datos=snapshot(instance, self.logged_fields))
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        before = snapshot(serializer.instance, self.logged_fields)
+        instance = serializer.save()
+        changed = changes(before, snapshot(instance, self.logged_fields))
+        if changed:
+            record_app_event(self.updated_event, self.request, instance,
+                             cambios=changed)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        record_app_event(self.deleted_event, self.request, instance,
+                         datos=snapshot(instance, self.logged_fields))
+        instance.delete()
+
+
+class BrandViewSet(InventoryLogMixin, viewsets.ModelViewSet):
     required_permission = 'gestionar_inventario'
     queryset = Brand.objects.all()
     serializer_class = BrandSerializer
+    created_event = ApplicationEvent.BRAND_CREATED
+    updated_event = ApplicationEvent.BRAND_UPDATED
+    deleted_event = ApplicationEvent.BRAND_DELETED
+    logged_fields = ['marca']
 
-class CategoryViewSet(viewsets.ModelViewSet):
+
+class CategoryViewSet(InventoryLogMixin, viewsets.ModelViewSet):
     required_permission = 'gestionar_inventario'
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
+    created_event = ApplicationEvent.CATEGORY_CREATED
+    updated_event = ApplicationEvent.CATEGORY_UPDATED
+    deleted_event = ApplicationEvent.CATEGORY_DELETED
+    logged_fields = ['nombre', 'description']
 
-class ItemViewSet(viewsets.ModelViewSet):
+
+class ItemViewSet(InventoryLogMixin, viewsets.ModelViewSet):
     required_permission = 'gestionar_inventario'
     queryset = Item.objects.all()
     serializer_class = ItemSerializer
     filterset_class = ItemFilter
+    created_event = ApplicationEvent.ITEM_CREATED
+    updated_event = ApplicationEvent.ITEM_UPDATED
+    deleted_event = ApplicationEvent.ITEM_DELETED
+    # quantity_on_loan no: la cambian los préstamos, que tienen su evento.
+    logged_fields = ['nombre', 'description', 'link', 'marca', 'categories',
+                     'serial_number', 'quantity']
 
 
     def get_serializer_class(self):
@@ -48,7 +102,10 @@ class ItemViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(item, data = request.data)
 
         if serializer.is_valid():
-            serializer.save()
+            with transaction.atomic():
+                serializer.save()
+                record_app_event(ApplicationEvent.ITEM_UPDATED, request,
+                                 item, imagen='reemplazada')
             return Response(serializer.data, status=status.HTTP_200_OK)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

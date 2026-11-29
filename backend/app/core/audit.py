@@ -1,9 +1,10 @@
 """
-Security event log (D28): one helper to record every event the same way.
+Security event log (D28) and application event log (D34): one helper per
+log, so every event is recorded the same way.
 """
 import re
 
-from core.models import SecurityEvent
+from core.models import ApplicationEvent, SecurityEvent
 
 # Solo se guarda el texto de un inicio de sesión fallido si tiene la forma
 # de un código de usuario: así no queda registrada una contraseña escrita
@@ -45,6 +46,43 @@ def record_event(event_type, request=None, actor=None, target=None,
         ip=client_ip(request),
         detail=detail,
     )
+
+
+def record_app_event(event_type, request, obj, label=None, **detail):
+    """Add one row to the application log (D34) for an operation on obj
+    (a loan, item, brand or category) made by the user of the request.
+
+    label names obj in the log; by default, str(obj)."""
+    actor = request.user if request.user.is_authenticated else None
+    return ApplicationEvent.objects.create(
+        event_type=event_type,
+        actor=actor,
+        actor_username=username_of(actor),
+        object_id=obj.pk,
+        object_label=(label or str(obj))[:255],
+        ip=client_ip(request),
+        detail=detail,
+    )
+
+
+def snapshot(instance, fields):
+    """{field: value} of the instance, to compare before and after an
+    update. Foreign keys and many-to-many fields become text."""
+    values = {}
+    for field in fields:
+        value = getattr(instance, field)
+        if hasattr(value, 'all'):
+            value = sorted(str(related) for related in value.all())
+        elif value is not None and not isinstance(value, (str, int, bool)):
+            value = str(value)
+        values[field] = value
+    return values
+
+
+def changes(before, after):
+    """{field: [before, after]} for the fields that changed."""
+    return {field: [before[field], after[field]]
+            for field in before if before[field] != after[field]}
 
 
 def safe_attempted_username(value):

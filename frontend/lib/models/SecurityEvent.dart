@@ -1,7 +1,7 @@
-/// Evento de la bitácora de seguridad (D28). Solo lectura: el servidor no
-/// permite modificar ni eliminar eventos.
+/// Evento de una bitácora: la de seguridad (D28) o la de aplicación (D34).
+/// Solo lectura: el servidor no permite modificar ni eliminar eventos.
 class SecurityEvent {
-  /// Tipos de evento del servidor y su nombre para mostrar.
+  /// Tipos de evento de la bitácora de seguridad y su nombre para mostrar.
   static const Map<String, String> types = {
     'inicio_sesion': 'Inicio de sesión',
     'inicio_sesion_fallido': 'Inicio de sesión fallido',
@@ -24,6 +24,33 @@ class SecurityEvent {
     'rol_creado': 'Rol creado',
     'rol_modificado': 'Rol modificado',
     'rol_eliminado': 'Rol eliminado',
+    'parametros_modificados': 'Parámetros de seguridad modificados',
+  };
+
+  /// Tipos de evento de la bitácora de aplicación (D34): préstamos e
+  /// inventario.
+  static const Map<String, String> applicationTypes = {
+    'prestamo_registrado': 'Préstamo registrado',
+    'prestamo_devuelto': 'Préstamo devuelto',
+    'equipo_creado': 'Equipo creado',
+    'equipo_modificado': 'Equipo modificado',
+    'equipo_eliminado': 'Equipo eliminado',
+    'marca_creada': 'Marca creada',
+    'marca_modificada': 'Marca modificada',
+    'marca_eliminada': 'Marca eliminada',
+    'categoria_creada': 'Categoría creada',
+    'categoria_modificada': 'Categoría modificada',
+    'categoria_eliminada': 'Categoría eliminada',
+  };
+
+  /// Nombre para mostrar de los campos que aparecen en el detalle.
+  static const Map<String, String> _fieldNames = {
+    'quantity': 'cantidad',
+    'description': 'descripción',
+    'serial_number': 'número de serie',
+    'categories': 'categorías',
+    'link': 'enlace',
+    'fecha_devolucion': 'devolución',
   };
 
   final int id;
@@ -31,7 +58,11 @@ class SecurityEvent {
   final String eventType;
   final String label;
   final String actor;
+  /// Cuenta afectada (bitácora de seguridad) o registro afectado: el
+  /// préstamo, equipo, marca o categoría (bitácora de aplicación).
   final String target;
+  /// target es un código de usuario, no el nombre de un registro.
+  final bool targetIsAccount;
   final String? ip;
   final Map<String, dynamic> detail;
 
@@ -42,37 +73,55 @@ class SecurityEvent {
     required this.label,
     required this.actor,
     required this.target,
+    required this.targetIsAccount,
     required this.ip,
     required this.detail,
   });
 
   factory SecurityEvent.fromJson(Map<String, dynamic> data) {
+    final account = data.containsKey('target_username');
     return SecurityEvent(
       id: data['id'],
       timestamp: DateTime.parse(data['timestamp']).toLocal(),
       eventType: data['event_type'],
       label: data['event_label'] ?? data['event_type'],
       actor: data['actor_username'] ?? '',
-      target: data['target_username'] ?? '',
+      target: (account ? data['target_username'] : data['object_label']) ?? '',
+      targetIsAccount: account,
       ip: data['ip'],
       detail: Map<String, dynamic>.from(data['detail'] ?? {}),
     );
   }
 
-  /// Detalle en una línea legible, p. ej. "is_active: true → false".
+  static String _field(String name) => _fieldNames[name] ?? name;
+
+  static String _value(dynamic value) {
+    if (value is List) return value.isEmpty ? '—' : value.join(', ');
+    if (value == null || value.toString().isEmpty) return '—';
+    return value.toString();
+  }
+
+  /// Detalle en una línea legible, p. ej. "cantidad: de 1 a 4".
   String get detailText {
     final parts = <String>[];
     detail.forEach((key, value) {
       if (key == 'cambios' && value is Map) {
         value.forEach((field, change) {
           if (change is List && change.length == 2) {
-            parts.add('$field: ${change[0]} → ${change[1]}');
+            parts.add('${_field(field)}: de ${_value(change[0])} '
+                'a ${_value(change[1])}');
+          }
+        });
+      } else if (key == 'datos' && value is Map) {
+        value.forEach((field, fieldValue) {
+          if (fieldValue != null && _value(fieldValue) != '—') {
+            parts.add('${_field(field)}: ${_value(fieldValue)}');
           }
         });
       } else if (key == 'contrasena_cambiada') {
         if (value == true) parts.add('contraseña cambiada');
       } else if (value != null && value.toString().isNotEmpty) {
-        parts.add('$key: $value');
+        parts.add('${_field(key)}: ${_value(value)}');
       }
     });
     return parts.join(' · ');

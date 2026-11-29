@@ -300,24 +300,56 @@ class User(AbstractBaseUser):
 
 
 
-class SecurityEventQuerySet(models.QuerySet):
+class AppendOnlyQuerySet(models.QuerySet):
     """Bulk update() and delete() skip the model's save() and delete():
     block them too."""
 
     def update(self, **kwargs):
-        raise PermissionDenied(
-            'Los eventos de seguridad no se pueden modificar.')
+        raise PermissionDenied(self.model.MODIFY_ERROR)
 
     def delete(self):
-        raise PermissionDenied(
-            'Los eventos de seguridad no se pueden eliminar.')
+        raise PermissionDenied(self.model.DELETE_ERROR)
 
 
-class SecurityEvent(models.Model):
-    """Security event log (D28). Rows are only ever added: they cannot be
-    edited or deleted, so whoever acts cannot erase the trace."""
+class EventLog(models.Model):
+    """Common base of the security log (D28) and the application log
+    (D34). Rows are only ever added: they cannot be edited or deleted, so
+    whoever acts cannot erase the trace."""
 
-    objects = SecurityEventQuerySet.as_manager()
+    MODIFY_ERROR = 'Los eventos de la bitácora no se pueden modificar.'
+    DELETE_ERROR = 'Los eventos de la bitácora no se pueden eliminar.'
+
+    objects = AppendOnlyQuerySet.as_manager()
+
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
+    # Quién actuó. Se guarda también el código de usuario como texto, para
+    # que el registro se lea igual aunque la cuenta cambie.
+    actor = models.ForeignKey(User, null=True, blank=True,
+                              on_delete=models.SET_NULL, related_name='+')
+    actor_username = models.CharField(max_length=150, blank=True)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    # Detalle del evento. Nunca contiene contraseñas.
+    detail = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        abstract = True
+        ordering = ['-timestamp', '-id']
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise PermissionDenied(self.MODIFY_ERROR)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionDenied(self.DELETE_ERROR)
+
+
+class SecurityEvent(EventLog):
+    """Security event log (D28): sessions, accounts, passwords, roles and
+    security parameters."""
+
+    MODIFY_ERROR = 'Los eventos de seguridad no se pueden modificar.'
+    DELETE_ERROR = 'Los eventos de seguridad no se pueden eliminar.'
 
     LOGIN = 'inicio_sesion'
     LOGIN_FAILED = 'inicio_sesion_fallido'
@@ -366,34 +398,63 @@ class SecurityEvent(models.Model):
         (PARAMETERS_UPDATED, 'Parámetros de seguridad modificados'),
     ]
 
-    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
     event_type = models.CharField(max_length=40, choices=EVENT_TYPES,
                                   db_index=True)
-    # Quién actuó y sobre qué cuenta. Se guarda también el código de usuario
-    # como texto, para que el registro se lea igual aunque la cuenta cambie.
-    actor = models.ForeignKey(User, null=True, blank=True,
-                              on_delete=models.SET_NULL, related_name='+')
-    actor_username = models.CharField(max_length=150, blank=True)
+    # Cuenta afectada (detail guarda los campos cambiados, el rol, la ruta
+    # rechazada...).
     target = models.ForeignKey(User, null=True, blank=True,
                                on_delete=models.SET_NULL, related_name='+')
     target_username = models.CharField(max_length=150, blank=True)
-    ip = models.GenericIPAddressField(null=True, blank=True)
-    # Detalle del evento: campos cambiados, rol, ruta rechazada... Nunca
-    # contiene contraseñas.
-    detail = models.JSONField(default=dict, blank=True)
 
-    class Meta:
-        ordering = ['-timestamp', '-id']
+    class Meta(EventLog.Meta):
+        pass
 
-    def save(self, *args, **kwargs):
-        if self.pk is not None:
-            raise PermissionDenied(
-                'Los eventos de seguridad no se pueden modificar.')
-        super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs):
-        raise PermissionDenied(
-            'Los eventos de seguridad no se pueden eliminar.')
+class ApplicationEvent(EventLog):
+    """Application log (D34): the critical operations of the laboratory,
+    loans and inventory. It is separate from the security log because
+    different people review them: the laboratory staff and the security
+    officer (segregation of roles, D18)."""
+
+    MODIFY_ERROR = 'Los eventos de aplicación no se pueden modificar.'
+    DELETE_ERROR = 'Los eventos de aplicación no se pueden eliminar.'
+
+    LOAN_CREATED = 'prestamo_registrado'
+    LOAN_RETURNED = 'prestamo_devuelto'
+    ITEM_CREATED = 'equipo_creado'
+    ITEM_UPDATED = 'equipo_modificado'
+    ITEM_DELETED = 'equipo_eliminado'
+    BRAND_CREATED = 'marca_creada'
+    BRAND_UPDATED = 'marca_modificada'
+    BRAND_DELETED = 'marca_eliminada'
+    CATEGORY_CREATED = 'categoria_creada'
+    CATEGORY_UPDATED = 'categoria_modificada'
+    CATEGORY_DELETED = 'categoria_eliminada'
+
+    EVENT_TYPES = [
+        (LOAN_CREATED, 'Préstamo registrado'),
+        (LOAN_RETURNED, 'Préstamo devuelto'),
+        (ITEM_CREATED, 'Equipo creado'),
+        (ITEM_UPDATED, 'Equipo modificado'),
+        (ITEM_DELETED, 'Equipo eliminado'),
+        (BRAND_CREATED, 'Marca creada'),
+        (BRAND_UPDATED, 'Marca modificada'),
+        (BRAND_DELETED, 'Marca eliminada'),
+        (CATEGORY_CREATED, 'Categoría creada'),
+        (CATEGORY_UPDATED, 'Categoría modificada'),
+        (CATEGORY_DELETED, 'Categoría eliminada'),
+    ]
+
+    event_type = models.CharField(max_length=40, choices=EVENT_TYPES,
+                                  db_index=True)
+    # Registro afectado. Se guarda su número y su nombre como texto, sin
+    # clave foránea: el evento debe leerse igual después de que el equipo,
+    # la marca o la categoría se eliminen.
+    object_id = models.PositiveIntegerField(null=True, blank=True)
+    object_label = models.CharField(max_length=255, blank=True)
+
+    class Meta(EventLog.Meta):
+        pass
 
 
 class PasswordLink(models.Model):

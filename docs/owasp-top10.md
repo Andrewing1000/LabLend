@@ -16,7 +16,7 @@ Cada categoría tiene su nombre en español, el nombre original en inglés entre
 | A06 | Diseño inseguro | Insecure Design | D26, D31 |
 | A07 | Fallas de autenticación | Authentication Failures | D3, D4, D12, D14, D20, D21, D22, D23, D24, D30 |
 | A08 | Fallas de integridad del software o de los datos | Software or Data Integrity Failures | Ninguna |
-| A09 | Fallas en el registro y las alertas de seguridad | Security Logging and Alerting Failures | D28 |
+| A09 | Fallas en el registro y las alertas de seguridad | Security Logging and Alerting Failures | D28, D34 |
 | A10 | Manejo incorrecto de condiciones excepcionales | Mishandling of Exceptional Conditions | D29 |
 
 D11 (código de usuario) no tiene categoría OWASP: es un requisito del curso.
@@ -103,7 +103,7 @@ D11 (código de usuario) no tiene categoría OWASP: es un requisito del curso.
 
 **Inglés:** Important events, such as failed logins or permission changes, are not logged or nobody is alerted, so an attack can go unnoticed.
 
-**Deficiencias:** D28.
+**Deficiencias:** D28, D34.
 
 **Ejemplo en LabLend:** solo se registraban el inicio y el cierre de sesión; los intentos fallidos y los cambios de roles no dejaban rastro (D28).
 

@@ -353,6 +353,7 @@ class PrivateUserAPITests(TestCase):
                 'roles' : [LAB_ADMIN],
                 'permissions' : ['gestionar_inventario',
                                  'registrar_prestamos',
+                                 'ver_bitacora_aplicacion',
                                  'ver_todos_prestamos'],
                 'security_account' : False,
                 'activation_pending' : False,

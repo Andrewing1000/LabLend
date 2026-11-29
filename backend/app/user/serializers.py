@@ -11,7 +11,8 @@ from django.utils.translation import gettext as _
 from rest_framework import serializers
 
 
-from core.models import (Permission, Role, Session, SecurityEvent,
+from core.models import (ApplicationEvent, Permission, Role, Session,
+                         SecurityEvent,
                          SecurityParameters, area_of, isSecurityAccount,
                          roleNames, roles_area, username_part)
 from core.permissions import has_permission
@@ -283,6 +284,20 @@ class SecurityEventSerializer(serializers.ModelSerializer):
         model = SecurityEvent
         fields = ['id', 'timestamp', 'event_type', 'event_label',
                   'actor_username', 'target_username', 'ip', 'detail']
+        read_only_fields = fields
+
+
+class ApplicationEventSerializer(serializers.ModelSerializer):
+    """Read-only view of an application event (D34)."""
+
+    event_label = serializers.CharField(source='get_event_type_display',
+                                        read_only=True)
+
+    class Meta:
+        model = ApplicationEvent
+        fields = ['id', 'timestamp', 'event_type', 'event_label',
+                  'actor_username', 'object_id', 'object_label', 'ip',
+                  'detail']
         read_only_fields = fields
 
 

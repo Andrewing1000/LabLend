@@ -62,6 +62,7 @@ class MainFrameState extends State<MainFrame> {
   late SearchItemPage searchItemPage;
   late SearchUserPage searchUserPage;
   late SecurityEventsPage securityEventsPage;
+  late SecurityEventsPage applicationEventsPage;
   late RolesPage rolesPage;
   late SecurityParametersPage securityParametersPage;
   late SearchLoanPage searchLoanPage;
@@ -88,6 +89,7 @@ class MainFrameState extends State<MainFrame> {
     searchItemPage = SearchItemPage(selectedItem: selectedItem);
     searchUserPage = SearchUserPage();
     securityEventsPage = SecurityEventsPage();
+    applicationEventsPage = SecurityEventsPage.application();
     rolesPage = RolesPage();
     securityParametersPage = SecurityParametersPage();
     searchLoanPage = SearchLoanPage();
@@ -142,11 +144,19 @@ class MainFrameState extends State<MainFrame> {
         permission: AppPermission.verRoles,
       ),
       AppNavItem(
-        label: 'Bitácora',
+        label: 'Bitácora de seguridad',
         icon: Icons.shield_outlined,
         selectedIcon: Icons.shield,
         page: securityEventsPage,
         permission: AppPermission.verBitacoras,
+      ),
+      AppNavItem(
+        label: 'Bitácora de aplicación',
+        icon: Icons.history_outlined,
+        selectedIcon: Icons.history,
+        page: applicationEventsPage,
+        // Préstamos e inventario (D34): la revisa el laboratorio.
+        permission: AppPermission.verBitacoraAplicacion,
       ),
       AppNavItem(
         label: 'Parámetros',

@@ -2,7 +2,7 @@ import django_filters
 from django_filters import rest_framework as filters
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db.models import Q
-from core.models import SecurityEvent, User
+from core.models import ApplicationEvent, SecurityEvent, User
 
 
 class UserFilter(filters.FilterSet):
@@ -45,3 +45,27 @@ class SecurityEventFilter(filters.FilterSet):
         return queryset.filter(
             Q(actor_username=value) | Q(target_username=value)
             | Q(detail__codigo_ingresado=value))
+
+
+class ApplicationEventFilter(filters.FilterSet):
+    """Filters for the application log (D34)."""
+
+    buscar = filters.CharFilter(
+        method='filter_by_text',
+        label='Código de usuario (quien actuó o dueño del préstamo) o '
+              'nombre del equipo, marca o categoría')
+    tipo = filters.ChoiceFilter(field_name='event_type',
+                                choices=ApplicationEvent.EVENT_TYPES)
+    desde = filters.DateFilter(field_name='timestamp', lookup_expr='date__gte')
+    hasta = filters.DateFilter(field_name='timestamp', lookup_expr='date__lte')
+
+    class Meta:
+        model = ApplicationEvent
+        fields = ['buscar', 'tipo', 'desde', 'hasta']
+
+    def filter_by_text(self, queryset, name, value):
+        value = value.strip()
+        return queryset.filter(
+            Q(actor_username=value.lower())
+            | Q(detail__usuario=value.lower())
+            | Q(object_label__icontains=value))

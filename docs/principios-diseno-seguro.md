@@ -55,7 +55,7 @@ Una misma corrección puede sostener más de un principio; en ese caso se cita e
 
 **Qué hicimos.**
 
-- **Permisos por función.** El catálogo tiene 11 permisos, uno por función (por ejemplo, `ver_usuarios` separado de `modificar_usuarios`, y `registrar_prestamos` separado de `ver_todos_prestamos`). Un rol recibe solo los que necesita.
+- **Permisos por función.** El catálogo tiene 13 permisos, uno por función (por ejemplo, `ver_usuarios` separado de `modificar_usuarios`, y `registrar_prestamos` separado de `ver_todos_prestamos`). Un rol recibe solo los que necesita.
 - **Los permisos vienen solo de los roles.** No se asignan permisos sueltos a un usuario, y una cuenta sin roles no tiene ningún permiso.
 - **Sin superusuario.** Se eliminaron los campos `is_superuser` e `is_staff` y el comando `createsuperuser` está deshabilitado. Ninguna cuenta queda por encima del control de acceso.
 - **El administrador de laboratorio perdió la gestión de cuentas**, que no necesita para su función: recibe 403 en `/user/manage/`.
@@ -65,7 +65,7 @@ Una misma corrección puede sostener más de un principio; en ese caso se cita e
 
 **Dónde.**
 
-- Catálogo de 11 permisos y roles por defecto: [core/rbac.py:26](../backend/app/core/rbac.py#L26) y [core/rbac.py:58](../backend/app/core/rbac.py#L58).
+- Catálogo de 13 permisos y roles por defecto: [core/rbac.py:26](../backend/app/core/rbac.py#L26) y [core/rbac.py:58](../backend/app/core/rbac.py#L58).
 - Gestión de cuentas protegida por permisos de seguridad: [user/views.py:308](../backend/app/user/views.py#L308) (`ManageUserView`).
 - `createsuperuser` deshabilitado: [createsuperuser.py](../backend/app/core/management/commands/createsuperuser.py).
 - El administrador no escribe contraseñas: [user/serializers.py:192](../backend/app/user/serializers.py#L192).

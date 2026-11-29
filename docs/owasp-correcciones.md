@@ -18,7 +18,7 @@ Los enlaces apuntan al archivo y a la línea; las líneas corresponden al estado
 | A06 | Diseño inseguro (Insecure Design) | D26, D31 |
 | A07 | Fallas de autenticación (Authentication Failures) | D3, D4, D12, D14, D20, D21, D22, D23, D24, D30 |
 | A08 | Fallas de integridad del software o de los datos (Software or Data Integrity Failures) | Ninguna encontrada |
-| A09 | Fallas en el registro y las alertas de seguridad (Security Logging and Alerting Failures) | D28 |
+| A09 | Fallas en el registro y las alertas de seguridad (Security Logging and Alerting Failures) | D28, D34 |
 | A10 | Manejo incorrecto de condiciones excepcionales (Mishandling of Exceptional Conditions) | D29 |
 
 En total se corrigieron 30 deficiencias clasificadas en ocho categorías. D11 (código de usuario) no figura porque es un requisito del curso, no una categoría OWASP.
@@ -277,11 +277,21 @@ Es la categoría con más correcciones: la identidad se verificaba mal en casi t
 - **Problema:** los intentos fallidos, los bloqueos y los cambios de roles no dejaban rastro.
 - **Qué hicimos:** una bitácora de seguridad en una tabla propia que **solo crece**: los eventos no se pueden modificar ni eliminar, ni desde la API ni desde el código. Cada evento guarda fecha, tipo, quién actuó, la cuenta afectada, la IP y el detalle. Se registran inicios de sesión (exitosos, fallidos, rechazados por el límite), bloqueos y desbloqueos, cambios de cuentas, roles y contraseñas, enlaces generados y usados, y toda acción rechazada por permisos. Nunca se guardan contraseñas.
 - **Dónde:**
-  - Modelo inmutable: [core/models.py:302](../backend/app/core/models.py#L302) (`SecurityEventQuerySet`) y [core/models.py:315](../backend/app/core/models.py#L315) (`SecurityEvent`).
-  - Registro de eventos: [core/audit.py:29](../backend/app/core/audit.py#L29) (`record_event`), [core/audit.py:50](../backend/app/core/audit.py#L50) (no guarda un texto que pueda ser una contraseña escrita en el campo de usuario).
+  - Modelo inmutable: [core/models.py:303](../backend/app/core/models.py#L303) (`AppendOnlyQuerySet`), [core/models.py:314](../backend/app/core/models.py#L314) (`EventLog`, la base común de las dos bitácoras) y [core/models.py:347](../backend/app/core/models.py#L347) (`SecurityEvent`).
+  - Registro de eventos: [core/audit.py:30](../backend/app/core/audit.py#L30) (`record_event`), [core/audit.py:88](../backend/app/core/audit.py#L88) (no guarda un texto que pueda ser una contraseña escrita en el campo de usuario).
   - Acciones rechazadas por permisos: [core/exceptions.py:19](../backend/app/core/exceptions.py#L19) (`record_denied_action`).
-  - Consulta: [user/views.py:179](../backend/app/user/views.py#L179) (`/user/events/`) y [SecurityEventsPage.dart](../frontend/lib/screens/SecurityEventsPage.dart).
+  - Consulta: [user/views.py:186](../backend/app/user/views.py#L186) (`/user/events/`) y [SecurityEventsPage.dart](../frontend/lib/screens/SecurityEventsPage.dart).
 - **Prueba:** [test_security_events.py](../backend/app/user/tests/test_security_events.py).
+
+### D34 — Las operaciones del laboratorio no dejaban rastro
+
+- **Problema:** un préstamo registrado o devuelto, o un equipo creado, modificado o eliminado, solo cambiaba los datos: no se podía saber quién lo hizo.
+- **Qué hicimos:** una **bitácora de aplicación**, separada de la de seguridad porque la revisa el personal del laboratorio y no el administrador de seguridad (segregación de roles). Registra los préstamos registrados y devueltos, y la creación, modificación y eliminación de equipos, marcas y categorías, con quién actuó, la IP y el detalle (los equipos y cantidades prestados, o los campos que cambiaron con su valor anterior y el nuevo). Solo crece, como la de seguridad. Cada operación y su evento se guardan en la misma transacción: si el evento falla, la operación se deshace.
+- **Dónde:**
+  - Modelo: [core/models.py:413](../backend/app/core/models.py#L413) (`ApplicationEvent`).
+  - Registro: [core/audit.py:51](../backend/app/core/audit.py#L51) (`record_app_event`), [loan/views.py:40](../backend/app/loan/views.py#L40) (préstamos) y [item/views.py:17](../backend/app/item/views.py#L17) (`InventoryLogMixin`, inventario).
+  - Consulta: [user/views.py:198](../backend/app/user/views.py#L198) (`/user/app-events/`, permiso `ver_bitacora_aplicacion`) y la pantalla "Bitácora de aplicación" ([SecurityEventsPage.dart](../frontend/lib/screens/SecurityEventsPage.dart)).
+- **Prueba:** [test_application_events.py](../backend/app/user/tests/test_application_events.py).
 
 ---
 

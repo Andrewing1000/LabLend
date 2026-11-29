@@ -9,8 +9,9 @@ from rest_framework.settings import api_settings
 from rest_framework import pagination
 from rest_framework import status
 
-from core.models import (PasswordLink, Permission, Role, SecurityEvent,
-                         SecurityParameters, isSecurityAccount, roleNames)
+from core.models import (ApplicationEvent, PasswordLink, Permission, Role,
+                         SecurityEvent, SecurityParameters, isSecurityAccount,
+                         roleNames)
 from core.permissions import AUTHENTICATED, has_permission
 from core.audit import record_event, safe_attempted_username
 from django.contrib.auth import login, logout, update_session_auth_hash
@@ -33,6 +34,7 @@ from user.serializers import (
     PasswordPolicySerializer,
     PermissionSerializer,
     ProfileSerializer,
+    ApplicationEventSerializer,
     ResetLinkRequestSerializer,
     RoleSerializer,
     SecurityEventSerializer,
@@ -42,7 +44,8 @@ from user.serializers import (
     parameter_limits,
 )
 
-from user.filters import SecurityEventFilter, UserFilter
+from user.filters import (ApplicationEventFilter, SecurityEventFilter,
+                          UserFilter)
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404 as _get_object_or_404
@@ -190,6 +193,19 @@ class ListSecurityEventsView(generics.ListAPIView):
     pagination_class = SecurityEventPagination
     queryset = SecurityEvent.objects.all()
     filterset_class = SecurityEventFilter
+
+
+class ListApplicationEventsView(generics.ListAPIView):
+    """Application log (D34): loans and inventory changes. Read-only, for
+    the laboratory staff who has the permission.
+
+    There is no endpoint to edit or delete events.
+    """
+    serializer_class = ApplicationEventSerializer
+    required_permission = 'ver_bitacora_aplicacion'
+    pagination_class = SecurityEventPagination
+    queryset = ApplicationEvent.objects.all()
+    filterset_class = ApplicationEventFilter
 
 
 class CreateTokenView(ObtainAuthToken):

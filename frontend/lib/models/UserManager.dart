@@ -265,6 +265,35 @@ class UserManager {
     }
   }
 
+  /// Bitácora de aplicación (D34): préstamos e inventario, los eventos más
+  /// recientes primero. search busca por código de usuario o por el nombre
+  /// del equipo, marca o categoría.
+  Future<List<SecurityEvent>> getApplicationEvents(
+      {String? search, String? eventType}) async {
+    if (!await isReady()) return [];
+    if (!allowed(AppPermission.verBitacoraAplicacion)) return [];
+    if (!await sessionCheck()) return [];
+
+    Map<String, dynamic> query = {'limit': '200'};
+    if (search != null && search.trim().isNotEmpty) {
+      query['buscar'] = search.trim();
+    }
+    if (eventType != null) {
+      query['tipo'] = eventType;
+    }
+
+    try {
+      var response =
+          await requestHandler.getRequest('/user/app-events/', query: query);
+      return [
+        for (var data in response.data['results']) SecurityEvent.fromJson(data)
+      ];
+    } on DioException catch (e) {
+      manager.errorNotification(error: '', details: e.response?.data);
+      return [];
+    }
+  }
+
   /// Parámetros de seguridad con su rango permitido (D33), o null si falla.
   Future<SecurityParameters?> getSecurityParameters() async {
     if (!await isReady()) return null;

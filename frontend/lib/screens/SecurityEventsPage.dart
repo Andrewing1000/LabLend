@@ -8,20 +8,39 @@ import 'package:frontend/screens/PageBase.dart';
 /// Bitácora de seguridad (D28), solo para el administrador de seguridad.
 /// El buscador filtra por código de usuario (quien actuó o la cuenta
 /// afectada) y el filtro, por tipo de evento.
+///
+/// Con [SecurityEventsPage.application] muestra la bitácora de aplicación
+/// (D34): préstamos e inventario, para el personal del laboratorio.
 class SecurityEventsPage extends BrowsablePage {
-  final EventTypeFilter typeFilter = EventTypeFilter();
+  final bool application;
+  late final EventTypeFilter typeFilter = EventTypeFilter(
+      application ? SecurityEvent.applicationTypes : SecurityEvent.types);
 
-  SecurityEventsPage({super.key}) : super(searchHint: 'Buscar por código de usuario') {
+  SecurityEventsPage({super.key})
+      : application = false,
+        super(searchHint: 'Buscar por código de usuario') {
     filterSet.add(typeFilter);
   }
 
-  Future<List<SecurityEvent>> _fetchEvents(String? username) async {
+  SecurityEventsPage.application({super.key})
+      : application = true,
+        super(searchHint: 'Buscar por código de usuario o equipo') {
+    filterSet.add(typeFilter);
+  }
+
+  Future<List<SecurityEvent>> _fetchEvents(String? search) async {
     String? eventType;
     if (typeFilter.getSelected().isNotEmpty) {
       eventType = typeFilter.getSelected().first;
     }
+    if (application) {
+      return await SessionManager.userManager.getApplicationEvents(
+        search: search,
+        eventType: eventType,
+      );
+    }
     return await SessionManager.userManager.getSecurityEvents(
-      username: username,
+      username: search,
       eventType: eventType,
     );
   }
@@ -47,7 +66,7 @@ class SecurityEventsPage extends BrowsablePage {
         if (events.isEmpty) {
           return StateMessage.emptyOrOffline(
             title: 'No se encontraron eventos',
-            icon: Icons.shield_outlined,
+            icon: application ? Icons.history : Icons.shield_outlined,
             onRetry: () => searchField.value = searchField.value,
           );
         }
@@ -253,9 +272,15 @@ class SecurityEventTile extends StatelessWidget {
       if (event.actor.isNotEmpty) TextSpan(text: event.actor, style: mono),
       if (event.actor.isNotEmpty && event.target.isNotEmpty)
         const TextSpan(text: '  →  '),
-      if (event.actor.isEmpty && event.target.isNotEmpty)
+      if (event.actor.isEmpty && event.target.isNotEmpty && event.targetIsAccount)
         const TextSpan(text: 'Cuenta '),
-      if (event.target.isNotEmpty) TextSpan(text: event.target, style: mono),
+      // Los registros de la bitácora de aplicación son nombres, no códigos.
+      if (event.target.isNotEmpty)
+        TextSpan(
+            text: event.target,
+            style: event.targetIsAccount
+                ? mono
+                : TextStyle(color: AppColors.textPrimary)),
       if (event.ip != null && event.ip!.isNotEmpty)
         TextSpan(
             text: '${event.actor.isEmpty && event.target.isEmpty ? '' : '  ·  '}'
@@ -330,15 +355,18 @@ class SecurityEventTile extends StatelessWidget {
 }
 
 class EventTypeFilter extends SingleFilter<String> {
-  EventTypeFilter() : super(attributeName: 'Tipo de evento');
+  /// Tipos de evento de la bitácora que se filtra, con su nombre.
+  final Map<String, String> types;
+
+  EventTypeFilter(this.types) : super(attributeName: 'Tipo de evento');
 
   @override
   String getRepresentation(String item) {
-    return SecurityEvent.types[item] ?? item;
+    return types[item] ?? item;
   }
 
   @override
   Future<List<String>> retrieveItems() async {
-    return SecurityEvent.types.keys.toList();
+    return types.keys.toList();
   }
 }

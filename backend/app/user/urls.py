@@ -19,6 +19,8 @@ urlpatterns = [
     path('me/', views.UserProfileView.as_view(), name = 'me'),
     path('log/', views.ListUserLogsView.as_view(), name = 'log' ),
     path('events/', views.ListSecurityEventsView.as_view(), name='events'),
+    path('app-events/', views.ListApplicationEventsView.as_view(),
+         name='app-events'),
     path('logout/', views.LogoutView.as_view(), name = 'logout'),
     path('manage/reset-link/', views.ResetLinkView.as_view(),
          name='reset-link'),
