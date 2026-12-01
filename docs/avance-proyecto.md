@@ -1,19 +1,38 @@
 # Avance del proyecto — LabLend
 
-Estado al 19 de octubre de 2026. La defensa es el martes 28 de octubre (faltan 9 días).
+Estado al 30 de noviembre de 2026, frente al enunciado de la **evaluación final**
+(`PROYECTO DE SEGURIDAD DE SISTEMAS 2-2026 EFinal.pdf`).
+Fecha de la defensa: **lunes 7 de diciembre de 2026** (en una semana).
 
 ## 1. Trabajo pendiente
 
-De las 31 deficiencias de la sección 8 de [proyecto-seguridad.md](proyecto-seguridad.md) están implementadas **las 31**. Roles y permisos (D15 a D19) está terminado: lo que el enunciado pide demostrar ya funciona en la aplicación (mostrar los roles, agregar uno, cambiar permisos de uno existente, eliminar uno, asignar un rol a un usuario y quitárselo), y la matriz de accesos está en el documento y en la pantalla "Roles".
+Las **36 deficiencias** de la sección 8 están implementadas, incluidas las tres
+que trajo la evaluación final: D32 (enlaces de contraseña por correo), D33
+(parámetros de seguridad configurables), D34 (bitácora de aplicación), más D35 y
+D36, que salieron del escaneo con OWASP ZAP.
 
-El hosting y el despliegue (D7, D8) quedaron terminados: el sistema está publicado en https://lablend.dontrisk.org, servido con Gunicorn detrás de HTTPS con redirección y HSTS, con la aplicación y la API en el mismo dominio —lo que permitió que la cookie de sesión sea HttpOnly, Secure y SameSite=Lax—, su base de datos de producción, sus variables de entorno y el administrador de seguridad inicial ya creado.
+Los puntos 11, 12, 13 y 16 del enunciado —evaluación del Top 10, escaneo con
+herramienta, corrección verificada con un segundo escaneo y bibliografía— están
+escritos y con evidencia en `docs/evidencia/zap/`.
 
-El trabajo que falta se reduce a dos bloques:
+Lo que falta no es código:
 
-| N.º | Trabajo pendiente | Qué incluye | Peso en la rúbrica |
+| N.º | Pendiente | De quién | Peso |
 | --- | --- | --- | --- |
-| 1 | **Documento: capturas y PDF** | Las secciones 9 (usuarios, roles, contraseñas) y 10 (principios de diseño seguro y reglas de oro de OWASP) ya están escritas, y Enlaces tiene la URL y el usuario del administrador. Faltan las 21 capturas de pantalla que el enunciado exige, señaladas en el documento con marcadores `**Captura N**` que indican qué fotografiar; la contraseña del administrador en Enlaces; y exportar como `Proy-NombreGrupo-UA2.pdf`. También falta completar la carátula de la sección 1 (grupo, integrantes, lugar y fecha) | 15 puntos |
-| 2 | **Edición del nombre propio en la aplicación** | El módulo 2 está parcial: desde la aplicación solo se cambia la contraseña propia | Menor; el enunciado no lo pide de forma explícita |
+| 1 | **Las 29 capturas de pantalla.** Cada marcador `**Captura N**` del documento dice qué fotografiar | Equipo | Alto: es el punto 1 de la rúbrica (25) |
+| 2 | **Generar datos para la bitácora de aplicación** antes de capturarla: registrar y devolver un préstamo, y crear, editar y eliminar un equipo. La tabla se creó el 30 de noviembre y está vacía | Equipo | Bloquea la Captura 14.1 |
+| 3 | **Carátula:** grupo, integrantes, lugar y fecha. Verificar si la sigla es SIS 321 (enunciado) o SIS-325 | Equipo | Punto 1 del enunciado |
+| 4 | **Contraseña del administrador de seguridad** en la sección 15 | Equipo | La rúbrica la pide explícitamente |
+| 5 | **El video de 15 minutos**, con todos los integrantes en cámara y su nombre visible. Guion listo en [guion-video.md](guion-video.md) | Equipo | **45 de 100 puntos** |
+| 6 | **Exportar como `Proy-NombreGrupo Final.pdf`** y subirlo al LMS; los demás integrantes registran su nombre en el archivo aparte | Equipo | Sin esto se pierden los puntos de la entrega |
+| 7 | Purgar la caché de Cloudflare y repetir el escaneo, para que el reporte final no muestre las tres instancias servidas desde caché | Cualquiera | Cosmético |
+| 8 | Edición del nombre propio en el perfil (módulo 2, "Parcial") | Equipo | Menor: el enunciado no lo pide |
+
+> **Dónde está la nota.** La rúbrica reparte 100 puntos: 25 al documento, 15 al
+> video del grupo, **30 a la exposición individual dentro del video** y 30 a la
+> defensa individual en vivo. Es decir, **75 de 100 dependen de exponer**, no de
+> escribir. El tiempo que quede conviene gastarlo ensayando el video y las
+> respuestas, no puliendo el documento.
 
 ## 2. Avance por esfuerzo
 

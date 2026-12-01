@@ -1,4 +1,4 @@
-# Proyecto de Ética y Seguridad de Sistemas 2-2026 — LabLend
+# Proyecto de Seguridad de Sistemas 2-2026 — LabLend
 
 ## 1. Carátula
 
@@ -6,9 +6,9 @@
 
 Ingeniería de Sistemas
 
-**SIS-325 Ética y Seguridad de Sistemas**
+**SIS 321 Seguridad de Sistemas**
 
-Evaluación 2 basada en proyectos
+Evaluación final basada en proyectos
 
 **Proyecto: Reingeniería de seguridad del sistema LabLend**
 
@@ -16,11 +16,16 @@ Sistema de inventario y préstamo de equipos de laboratorio
 
 **Docente:** Mgr. Ing. Lourdes Peredo Quiroga
 
-**Grupo:** [nombre del grupo]
+**Grupo:** [PENDIENTE (equipo): nombre del grupo]
 
-**Integrantes:** [integrante 1], [integrante 2], [integrante 3]
+**Integrantes:** [PENDIENTE (equipo): nombre y apellido de cada integrante]
 
-**Lugar y fecha:** [ciudad], [fecha de entrega]
+**Lugar y fecha:** [PENDIENTE (equipo): ciudad y fecha de entrega]
+
+> **PENDIENTE (equipo) — verificar la sigla.** El enunciado final está
+> encabezado como **SIS 321 Seguridad de Sistemas**; la versión anterior de
+> este documento decía SIS-325 Ética y Seguridad de Sistemas. Aquí se puso la
+> del enunciado. Confirmar cuál corresponde antes de entregar.
 
 ## 2. Introducción
 
@@ -221,6 +226,8 @@ Reglas que acompañan la matriz:
 | --- | --- | --- | --- | --- | --- |
 | D28 | Solo se registran el inicio y el cierre de sesión: los intentos fallidos, los bloqueos, los desbloqueos y los cambios de roles y permisos no dejan rastro | Registrar estos eventos de seguridad con fecha, usuario y acción, consultables por el administrador de seguridad. Bitácora de seguridad en una tabla propia, separada de la bitácora de sesiones, que solo crece: los eventos no se pueden modificar ni eliminar, ni desde la API ni desde el código, así que quien actúa no puede borrar su rastro. Cada evento guarda fecha, tipo, quién actuó, la cuenta afectada, la IP y el detalle (por ejemplo, qué campos cambiaron y sus valores anteriores y nuevos). Se registran hoy: inicio y cierre de sesión, inicio de sesión fallido, inicio de sesión rechazado por el límite de intentos, creación de cuentas (también la inicial), cambios hechos por el administrador (rol, estado y nombre), cambios del propio perfil y de la propia contraseña, la contraseña actual incorrecta al cambiar la contraseña propia (D14), los enlaces de restablecimiento generados y las contraseñas restablecidas con un enlace (D24), los enlaces de activación generados y las cuentas activadas (D26), los bloqueos por intentos fallidos y los desbloqueos (D23), los inicios de sesión con la contraseña vencida (D21), y toda acción rechazada por permisos. Nunca se guardan contraseñas: de un inicio de sesión fallido con un código inexistente solo se guarda el texto si tiene la forma de un código de usuario, por si alguien escribió su contraseña en ese campo. El administrador de seguridad la consulta en /user/events/ y en la pantalla "Bitácora de seguridad", filtrando por código de usuario, tipo de evento y fechas. También se registran la creación, modificación y eliminación de roles, con sus permisos anteriores y nuevos, y los roles asignados y quitados a cada cuenta (D15) | 9.2 y 9.3 | A09 | Implementado |
 | D34 | Las operaciones críticas del laboratorio no dejan rastro: un préstamo registrado o devuelto, o un equipo creado, modificado o eliminado, solo cambia los datos, así que no se puede saber quién prestó un equipo, quién bajó su cantidad ni quién lo eliminó | Bitácora de aplicación, separada de la de seguridad porque la revisan personas distintas: el personal del laboratorio revisa sus operaciones y el administrador de seguridad, las cuentas (segregación de roles, D18). Registra el préstamo registrado y el devuelto (quién lo registró o cerró, de quién es, qué equipos y cuántas unidades, y la fecha de devolución), y la creación, modificación y eliminación de equipos, marcas y categorías (sus datos al crearlos o eliminarlos y, al modificarlos, solo los campos que cambiaron, con su valor anterior y el nuevo). Igual que la de seguridad, solo crece: sus eventos no se pueden modificar ni eliminar. Cada operación y su evento se guardan juntos, en una transacción: si el evento no se puede guardar, la operación tampoco queda, así que no hay préstamos sin rastro. Una operación rechazada (por ejemplo, un préstamo sin stock) no genera evento, porque no cambió nada. Implementación: modelo `ApplicationEvent` (core/models.py), que comparte con `SecurityEvent` la base `EventLog` y su bloqueo de modificaciones; se registra con `record_app_event` (core/audit.py) desde las vistas de préstamos (loan/views.py) y de inventario (item/views.py). Guarda el número y el nombre del registro como texto, sin clave foránea, para que el evento se siga leyendo después de eliminar el equipo. Se consulta en /user/app-events/ y en la pantalla "Bitácora de aplicación", buscando por código de usuario o por nombre del equipo, marca o categoría, y filtrando por tipo de evento y fechas. Requiere el permiso nuevo `ver_bitacora_aplicacion`, que tiene el rol AdministradorLaboratorio; el asistente y el administrador de seguridad no lo tienen | 14 | A09 | Implementado |
+| D35 | El servidor no envía ninguna cabecera de seguridad de navegador: sin `Content-Security-Policy`, el navegador ejecuta scripts, estilos y conexiones de cualquier origen, de modo que una inyección de HTML se ejecutaría sin obstáculo; y sin protección contra *clickjacking*, la aplicación puede incrustarse en un `<iframe>` de otro sitio que le superponga una interfaz falsa para capturar clics sobre acciones reales. Detectadas por OWASP ZAP como las dos únicas alertas de riesgo medio (secciones 12 y 13) | CSP estricta en `hosting/nginx.conf` con `default-src 'self'`: los dos bloques `<script>` en línea que genera `flutter build web` se autorizan por su hash SHA-256 y no con `'unsafe-inline'`, y `hosting/csp-hashes.sh` los recalcula tras cada compilación. Contra clickjacking, `frame-ancestors 'none'` y `X-Frame-Options: DENY`. Se añaden además `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` (cámara, micrófono, geolocalización, pagos y USB apagados), las tres cabeceras de aislamiento entre orígenes y `server_tokens off` para no publicar la versión de nginx. Riesgo aceptado y documentado: `style-src` conserva `'unsafe-inline'` porque Flutter inyecta estilos en tiempo de ejecución y no permite firmarlos; habilita estilos, no scripts | 11, 12, 13 | A02 | Implementado |
+| D36 | CanvasKit, el motor de render de Flutter (unos 37 MB de WebAssembly), se descarga en cada visita desde `https://www.gstatic.com`: un tercero ejecuta código en el origen de la aplicación, una interrupción o un compromiso de ese CDN afecta al sistema, y la visita queda registrada en un servidor ajeno. Además obligaba a que la CSP de D35 autorizara un origen externo | Compilar con `flutter build web --no-web-resources-cdn`: el motor ya venía dentro del paquete y ahora se sirve desde el propio dominio. La aplicación dejó de depender de terceros para arrancar, funciona sin salida a internet y la CSP pudo quedar en `default-src 'self'` | 11, 12, 13 | A03 | Implementado |
 | D29 | Si una validación del modelo falla, por ejemplo un préstamo con la fecha de devolución anterior a la de préstamo, la API responde con error 500 en lugar de 400 y, con DEBUG activo, muestra la traza completa | Convertir los errores de validación en respuestas 400 con un mensaje claro, revertir el préstamo completo si falla, y registrar los errores inesperados sin mostrar detalles internos | 10 (fallar de forma segura) | A10 | Implementado |
 
 ## 9. Gestión de usuarios, roles y contraseñas
@@ -410,14 +417,232 @@ Las dos categorías sin deficiencias lo están por motivos distintos. **A05, iny
 >
 > **Captura 10.5** — Resultado de `python manage.py check --deploy`, con la única advertencia restante (`SECURE_HSTS_PRELOAD`) y su justificación: anunciar `preload` solo sirve si el dominio se inscribe en la lista de los navegadores, y salir de esa lista lleva meses.
 
-## Enlaces
+## 11. Evaluación del OWASP Top 10 y vulnerabilidades corregidas
+
+La clasificación completa de las 34 deficiencias por categoría está en
+[owasp-top10.md](owasp-top10.md), y la ubicación en el código de cada corrección en
+[owasp-correcciones.md](owasp-correcciones.md).
+
+### 11.1 Qué categorías afectan al sistema
+
+| Código | Categoría | ¿Presente antes de la reingeniería? |
+| --- | --- | --- |
+| A01 | Control de acceso roto | Sí (D6, D13, D15–D19, D27) |
+| A02 | Configuración de seguridad incorrecta | Sí (D2, D5, D7, D9, **D35**) |
+| A03 | Fallas en la cadena de suministro | Sí (D10, **D36**) |
+| A04 | Fallas criptográficas | Sí (D1, D8, D25) |
+| A05 | Inyección | No encontrada: el acceso a datos usa el ORM de Django con consultas parametrizadas |
+| A06 | Diseño inseguro | Sí (D26, D31) |
+| A07 | Fallas de autenticación | Sí (D3, D4, D12, D14, D20–D24, D30) |
+| A08 | Fallas de integridad del software o de los datos | No encontrada |
+| A09 | Fallas en el registro y las alertas | Sí (D28, D34) |
+| A10 | Manejo incorrecto de condiciones excepcionales | Sí (D29) |
+
+### 11.2 Las vulnerabilidades corregidas para este punto
+
+El enunciado pide corregir al menos dos vulnerabilidades del Top 10 **que no estén
+relacionadas con los demás puntos del proyecto**. Las tres siguientes cumplen esa
+condición: ninguna tiene que ver con la gestión de usuarios (9.1), de roles (9.2),
+de contraseñas (9.3) ni con las bitácoras (14). Las tres las **detectó la
+herramienta de escaneo**, no una revisión manual, y las tres están verificadas por
+el escaneo posterior de la sección 13.
+
+| | Vulnerabilidad | Categoría | Riesgo (ZAP) | Corrección |
+| --- | --- | --- | --- | --- |
+| **D35** | Sin cabecera `Content-Security-Policy`: el navegador aceptaba scripts, estilos y conexiones de cualquier origen, de modo que una inyección de HTML se habría ejecutado sin obstáculo | A02 | **Medio** | CSP estricta en `hosting/nginx.conf`, con `default-src 'self'`. Los dos scripts en línea que genera Flutter se autorizan **por su hash SHA-256**, no con `'unsafe-inline'` |
+| **D35b** | Sin protección contra *clickjacking*: la aplicación podía incrustarse en un `<iframe>` de otro sitio y superponerle una interfaz falsa para capturar clics sobre acciones reales | A02 | **Medio** | `frame-ancestors 'none'` en la CSP y `X-Frame-Options: DENY` para navegadores que no la interpretan |
+| **D36** | CanvasKit, el motor de render de Flutter (unos 37 MB de WebAssembly), se descargaba en cada visita desde `https://www.gstatic.com`. Un tercero ejecutaba código en el origen de la aplicación, y una interrupción o un compromiso de ese CDN afectaba al sistema | A03 | — (hallazgo de revisión) | Se compila con `flutter build web --no-web-resources-cdn`: CanvasKit se sirve desde el propio dominio. La aplicación dejó de depender de terceros |
+
+La corrección de D36 es la que permitió que la CSP de D35 sea estricta: mientras el
+motor venía de `gstatic.com`, la política tenía que autorizar un origen externo.
+
+> **Captura 11.1** — Cabeceras de respuesta del sistema publicado mostrando `Content-Security-Policy` y `X-Frame-Options`. Se obtiene con:
+>
+> ```
+> curl -sI https://lablend.dontrisk.org/ | grep -iE 'content-security|x-frame'
+> ```
+
+## 12. Escaneo de vulnerabilidades con OWASP ZAP
+
+La herramienta es **OWASP ZAP** (Zed Attack Proxy), ejecutada en su imagen oficial
+de contenedor contra el sistema publicado.
+
+```
+docker run --rm -v $(pwd)/docs/evidencia/zap:/zap/wrk:rw \
+  ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+  -t https://lablend.dontrisk.org -r zap-antes.html -J zap-antes.json
+```
+
+Se usó el modo **baseline** (análisis pasivo). Es una decisión deliberada: un
+escaneo activo envía formularios y prueba credenciales, de modo que habría
+disparado el bloqueo de cuentas por intentos fallidos (D23) y llenado la bitácora
+de seguridad con cientos de eventos artificiales justo antes de tomar las
+evidencias. El análisis pasivo evalúa las respuestas reales del servidor sin
+alterar su estado.
+
+**Resultado del primer escaneo:** 13 alertas, 41 instancias, 57 comprobaciones
+superadas, **0 de riesgo alto**, **2 de riesgo medio**.
+
+| Riesgo | Alerta | Instancias |
+| --- | --- | --- |
+| **Medio** | Content Security Policy (CSP) Header Not Set | 3 |
+| **Medio** | Missing Anti-clickjacking Header | 2 |
+| Bajo | Cross-Origin-Embedder-Policy Header Missing or Invalid | 2 |
+| Bajo | Cross-Origin-Opener-Policy Header Missing or Invalid | 2 |
+| Bajo | Cross-Origin-Resource-Policy Header Missing or Invalid | 5 |
+| Bajo | In Page Banner Information Leak (versión de nginx) | 1 |
+| Bajo | Permissions Policy Header Not Set | 4 |
+| Bajo | X-Content-Type-Options Header Missing | 5 |
+| Informativo | Suspicious Comments, Modern Web Application, Cache-control, Retrieved from Cache, Storable and Cacheable Content | 17 |
+
+El reporte completo es la evidencia pedida: [`docs/evidencia/zap/zap-antes.html`](evidencia/zap/zap-antes.html)
+(y `zap-antes.json` para el detalle por instancia).
+
+> **Captura 12.1** — Resumen del reporte `zap-antes.html` abierto en el navegador, mostrando el recuento de alertas por riesgo.
+
+## 13. Controles aplicados y verificación con un segundo escaneo
+
+El enunciado pide corregir lo crítico, alto y medio. No hubo hallazgos críticos ni
+altos. Se corrigieron **los dos de riesgo medio y además todos los de riesgo bajo**,
+todos en `hosting/nginx.conf`:
+
+| Alerta | Control aplicado |
+| --- | --- |
+| CSP ausente | `Content-Security-Policy` estricta, con los scripts en línea autorizados por hash |
+| Clickjacking | `frame-ancestors 'none'` + `X-Frame-Options: DENY` |
+| COEP / COOP / CORP | `Cross-Origin-Embedder-Policy: credentialless`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin` |
+| Versión de nginx expuesta | `server_tokens off` |
+| Permissions Policy | Se apagan cámara, micrófono, geolocalización, pagos y USB, que el sistema no usa |
+| X-Content-Type-Options | `nosniff` |
+
+**Resultado del segundo escaneo** (`zap-despues.html`, mismo comando y mismo
+objetivo): **9 alertas y 26 instancias**, frente a 13 y 41. Las comprobaciones
+superadas subieron de 57 a 59.
+
+| Riesgo | Alerta | Antes | Después |
+| --- | --- | --- | --- |
+| Medio | CSP Header Not Set | 3 | **0** |
+| Medio | Missing Anti-clickjacking Header | 2 | **0** |
+| Bajo | Cross-Origin-Embedder-Policy | 2 | **0** |
+| Bajo | Cross-Origin-Opener-Policy | 2 | **0** |
+| Bajo | In Page Banner Information Leak | 1 | **0** |
+| Bajo | X-Content-Type-Options | 5 | 3 (caché) |
+| Bajo | Permissions Policy | 4 | 1 (caché) |
+| Bajo | Cross-Origin-Resource-Policy | 5 | 3 (caché) |
+| Medio | CSP: style-src unsafe-inline | 0 | 3 (ver abajo) |
+
+### 13.1 Las tres instancias que quedan en "caché"
+
+Las instancias restantes de `X-Content-Type-Options`, `Permissions-Policy` y
+`Cross-Origin-Resource-Policy` corresponden a tres archivos estáticos
+(`flutter.js`, `favicon.png`, `Icon-192.png`) que **Cloudflare entregó desde su
+caché**, con las cabeceras que tenían antes del cambio:
+
+```
+$ curl -sI https://lablend.dontrisk.org/flutter.js | grep -i cf-cache
+cf-cache-status: HIT
+age: 2537
+```
+
+Pedidos directamente al servidor, los mismos archivos ya traen las tres cabeceras:
+
+```
+$ curl -sI http://127.0.0.1:15185/flutter.js | grep -i cross-origin-resource
+Cross-Origin-Resource-Policy: same-origin
+```
+
+No es un defecto de configuración sino la caché del proxy, y desaparece al
+purgarla o al vencer su tiempo de vida.
+
+### 13.2 Un riesgo aceptado y documentado
+
+El segundo escaneo reporta una alerta media **nueva**, introducida por la propia
+corrección: `CSP: style-src unsafe-inline`.
+
+Flutter inyecta hojas de estilo en tiempo de ejecución y no ofrece forma de
+firmarlas ni de ponerles un *nonce*, así que `style-src` admite `'unsafe-inline'`.
+Es un riesgo real pero acotado: permite estilos en línea, **no** la ejecución de
+scripts, que es el vector de XSS. `script-src` no usa `'unsafe-inline'`: autoriza
+exactamente dos hashes.
+
+Se deja documentado en lugar de maquillarlo. Existe una forma de que la
+herramienta no lo reporte —declarar `style-src-elem` en lugar de `style-src`—,
+pero eso oculta el hallazgo sin reducir el riesgo, y la evaluación de seguridad no
+consiste en complacer a la herramienta.
+
+> **Captura 13.1** — Resumen del reporte `zap-despues.html`, mostrando que las dos alertas de riesgo medio originales ya no aparecen.
+>
+> **Captura 13.2** — Comparación lado a lado de los dos reportes.
+
+## 14. Bitácoras (logs)
+
+El sistema mantiene las dos bitácoras que pide el enunciado, en dos tablas
+distintas y con dos pantallas distintas.
+
+### 14.1 Bitácora de aplicación (D34)
+
+Registra los eventos de las funcionalidades críticas del negocio: préstamos y
+catálogo. Modelo `ApplicationEvent` (`backend/app/core/models.py`), migración
+`0020_application_event`.
+
+| Evento | Cuándo |
+| --- | --- |
+| `prestamo_registrado`, `prestamo_devuelto` | Alta y devolución de un préstamo |
+| `equipo_creado`, `equipo_modificado`, `equipo_eliminado` | ABM de equipos |
+| `marca_creada`, `marca_modificada`, `marca_eliminada` | ABM de marcas |
+| `categoria_creada`, `categoria_modificada`, `categoria_eliminada` | ABM de categorías |
+
+Cada fila guarda quién, qué, cuándo, desde qué dirección y el detalle del cambio.
+
+### 14.2 Bitácora de seguridad (D28)
+
+Registra los eventos de usuario y de seguridad: inicios de sesión correctos y
+fallidos, cierres de sesión, bloqueo y desbloqueo de cuentas, generación de
+enlaces, cambios de contraseña, altas y bajas de cuentas y de roles, y accesos
+rechazados. Modelo `SecurityEvent`, consultable desde la pantalla **Bitácora** con
+filtros por usuario, tipo y fecha.
+
+> **Captura 14.1** — Pantalla de la bitácora de aplicación con eventos de préstamos y de equipos.
+>
+> **PENDIENTE (equipo):** la tabla `ApplicationEvent` se creó el 30 de noviembre y
+> todavía está vacía. Antes de tomar esta captura hay que **usar la aplicación**:
+> registrar un préstamo, marcarlo como devuelto y crear, editar y eliminar un
+> equipo. Sin eso la captura sale en blanco.
+>
+> **Captura 14.2** — Pantalla de la bitácora de seguridad, mostrando un inicio de sesión fallido, un bloqueo de cuenta y un desbloqueo.
+>
+> **Captura 14.3** — Filtro de la bitácora de seguridad por usuario y por tipo de evento.
+
+## 15. Enlaces
 
 **Código fuente (GitHub):** https://github.com/Andrewing1000/LabLend
 
-**Política de contraseñas:** [politica-contrasenas.md](politica-contrasenas.md)
-
 **Sistema publicado (hosting):** https://lablend.dontrisk.org
+
+**Video de la exposición:** [PENDIENTE (equipo): enlace al video de 15 minutos como máximo, con todos los integrantes exponiendo, cámara activa y el nombre y apellido visibles durante la grabación]
 
 **Usuario administrador de seguridad:** `adm.ahinojosa`
 
-**Contraseña del administrador de seguridad:** [contraseña]
+**Contraseña del administrador de seguridad:** [PENDIENTE (equipo): escribir aquí la contraseña de consulta]
+
+**Documentos complementarios:** [politica-contrasenas.md](politica-contrasenas.md) · [principios-diseno-seguro.md](principios-diseno-seguro.md) · [owasp-top10.md](owasp-top10.md) · [owasp-correcciones.md](owasp-correcciones.md)
+
+**Evidencia del escaneo:** [`docs/evidencia/zap/`](evidencia/zap/)
+
+## 16. Bibliografía
+
+Biryukov, A., Dinu, D., Khovratovich, D., & Josefsson, S. (2021). *Argon2 memory-hard function for password hashing and proof-of-work applications* (RFC 9106). Internet Engineering Task Force. https://www.rfc-editor.org/rfc/rfc9106
+
+Django Software Foundation. (2026). *Django documentation (5.2)*. https://docs.djangoproject.com/en/5.2/
+
+Google. (2026). *Flutter documentation*. https://docs.flutter.dev/
+
+Mozilla. (2026). *Content Security Policy (CSP)*. MDN Web Docs. https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
+
+OWASP Foundation. (2025). *OWASP Top 10:2025*. https://top10.owasp.org/2025
+
+OWASP Foundation. (2025). *Password storage cheat sheet*. OWASP Cheat Sheet Series. https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+
+OWASP Foundation. (2025). *OWASP ZAP* (Versión estable) [Software]. https://www.zaproxy.org/
+
+Saltzer, J. H., & Schroeder, M. D. (1975). The protection of information in computer systems. *Proceedings of the IEEE, 63*(9), 1278–1308. https://doi.org/10.1109/PROC.1975.1093074
