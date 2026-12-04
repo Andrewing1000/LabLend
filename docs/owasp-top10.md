@@ -9,8 +9,8 @@ Cada categoría tiene su nombre en español, el nombre original en inglés entre
 | Código | Nombre | Nombre original (inglés) | Deficiencias en LabLend |
 | --- | --- | --- | --- |
 | A01 | Control de acceso roto | Broken Access Control | D6, D13, D15, D16, D17, D18, D19, D27 |
-| A02 | Configuración de seguridad incorrecta | Security Misconfiguration | D2, D5, D7, D9 |
-| A03 | Fallas en la cadena de suministro de software | Software Supply Chain Failures | D10 |
+| A02 | Configuración de seguridad incorrecta | Security Misconfiguration | D2, D5, D7, D9, D35 |
+| A03 | Fallas en la cadena de suministro de software | Software Supply Chain Failures | D10, D36 |
 | A04 | Fallas criptográficas | Cryptographic Failures | D1, D8, D25 |
 | A05 | Inyección | Injection | Ninguna |
 | A06 | Diseño inseguro | Insecure Design | D26, D31 |
@@ -37,7 +37,7 @@ D11 (código de usuario) no tiene categoría OWASP: es un requisito del curso.
 
 **Inglés:** The system is exposed by how it is configured rather than by a bug in the code: debug mode on in production, sample credentials, unprotected cookies or reachable admin panels.
 
-**Deficiencias:** D2, D5, D7, D9.
+**Deficiencias:** D2, D5, D7, D9, D35.
 
 **Ejemplo en LabLend:** con DEBUG=True, ante un error el servidor mostraba el código, la configuración y las rutas (D5).
 
@@ -47,7 +47,7 @@ D11 (código de usuario) no tiene categoría OWASP: es un requisito del curso.
 
 **Inglés:** The system depends on libraries, frameworks or tools that are unsupported, have known vulnerabilities or come from untrusted sources.
 
-**Deficiencias:** D10.
+**Deficiencias:** D10, D36.
 
 **Ejemplo en LabLend:** Django 3.2 y Pillow 8.2 ya no recibían parches de seguridad (D10).
 

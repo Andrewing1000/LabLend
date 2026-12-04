@@ -11,8 +11,8 @@ Los enlaces apuntan al archivo y a la línea; las líneas corresponden al estado
 | Código | Categoría | Deficiencias corregidas |
 | --- | --- | --- |
 | A01 | Control de acceso roto (Broken Access Control) | D6, D13, D15, D16, D17, D18, D19, D27 |
-| A02 | Configuración de seguridad incorrecta (Security Misconfiguration) | D2, D5, D7, D9 |
-| A03 | Fallas en la cadena de suministro de software (Software Supply Chain Failures) | D10 |
+| A02 | Configuración de seguridad incorrecta (Security Misconfiguration) | D2, D5, D7, D9, D35 |
+| A03 | Fallas en la cadena de suministro de software (Software Supply Chain Failures) | D10, D36 |
 | A04 | Fallas criptográficas (Cryptographic Failures) | D1, D8, D25 |
 | A05 | Inyección (Injection) | Ninguna encontrada |
 | A06 | Diseño inseguro (Insecure Design) | D26, D31 |
@@ -129,6 +129,17 @@ El sistema estaba expuesto por su configuración: depuración activa, credencial
 - **Dónde:** [app/urls.py:26](../backend/app/app/urls.py#L26) (sin ruta `admin/`), [settings.py:53](../backend/app/app/settings.py#L53) (`INSTALLED_APPS` sin `django.contrib.admin`).
 - **Prueba:** [test_urls.py](../backend/app/core/tests/test_urls.py).
 
+### D35 — Sin cabeceras de seguridad de navegador
+
+- **Problema:** sin CSP ni protección contra clickjacking, que OWASP ZAP marcó como las dos alertas de riesgo medio. Además, las páginas de error de nginx publicaban su versión, de una rama ya sin parches.
+- **Qué hicimos:** una CSP estricta (`default-src 'self'`), sin scripts en línea y con los estilos de Flutter autorizados por un nonce que cambia en cada carga. También `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`, `Permissions-Policy`, `Referrer-Policy`, COOP/COEP/CORP, `server_tokens off` y nginx 1.30. Las carpetas responden 404.
+- **Dónde:**
+  - Cabeceras y nonce: [hosting/nginx.conf](../hosting/nginx.conf).
+  - Página sin scripts en línea: [frontend/web/index.html](../frontend/web/index.html) y [frontend/web/flutter_bootstrap.js](../frontend/web/flutter_bootstrap.js).
+  - Versión de nginx: [hosting/compose.yml](../hosting/compose.yml).
+  - Recarga de nginx en cada despliegue: [hosting/deploy.sh](../hosting/deploy.sh).
+- **Prueba:** escaneos de ZAP antes y después ([docs/escaneos/](escaneos/)), sección 13 de [proyecto-seguridad.md](proyecto-seguridad.md).
+
 ---
 
 ## A03 — Fallas en la cadena de suministro de software
@@ -138,6 +149,12 @@ El sistema estaba expuesto por su configuración: depuración activa, credencial
 - **Problema:** Django 3.2 y Pillow 8.2 ya no recibían parches.
 - **Qué hicimos:** Django 5.2 LTS con Python 3.12 y PostgreSQL 17, y versiones con soporte de las demás librerías, con rangos que admiten parches pero no saltos de versión mayor.
 - **Dónde:** [requirements.txt](../backend/requirements.txt), [Dockerfile](../backend/Dockerfile).
+
+### D36 — El motor de la aplicación se cargaba desde un CDN de terceros
+
+- **Problema:** CanvasKit, el motor de render de Flutter (unos 37 MB de WebAssembly), se descargaba en cada visita desde `www.gstatic.com`: un tercero ejecutaba código en el origen de la aplicación.
+- **Qué hicimos:** se compila con `flutter build web --no-web-resources-cdn --csp`, y CanvasKit se sirve desde el propio dominio.
+- **Dónde:** [hosting/deploy.sh](../hosting/deploy.sh) (compilación) y [hosting/up.sh](../hosting/up.sh) (se detiene si la compilación no trae CanvasKit local).
 
 ---
 

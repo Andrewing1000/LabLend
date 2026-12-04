@@ -33,7 +33,16 @@ LabLend es un sistema que digitaliza el inventario y el préstamo de equipos de 
 
 El sistema se desarrolló en 2024 como una API REST en Django con una aplicación Flutter para web y móvil. Se construyó priorizando la funcionalidad, por lo que presenta debilidades de seguridad: credenciales escritas en el código fuente, roles fijos programados en lugar de administrables, una política de contraseñas incompleta y cookies de sesión sin protecciones suficientes.
 
-Este documento describe el sistema en las secciones 3 a 7. Las secciones 8 a 10 documentan la reingeniería de seguridad realizada en el marco de SIS-325: las deficiencias encontradas y su corrección; la gestión de usuarios, roles y contraseñas; y la aplicación de los principios de diseño seguro y las reglas de oro de OWASP. Cada punto se acompaña de capturas del sistema en funcionamiento. Los enlaces al código fuente y al sistema publicado están en la sección Enlaces.
+Este documento describe el sistema en las secciones 3 a 7. Las secciones 8 a 14 documentan la reingeniería de seguridad realizada en el marco de SIS 321:
+
+- la sección 8 presenta las deficiencias encontradas y su corrección;
+- la 9, el esquema de seguridad: usuarios, roles, contraseñas y el usuario con rol de Oficial de Seguridad de la Información (OSI);
+- la 10, los principios de diseño seguro y las reglas de oro de OWASP;
+- la 11, la evaluación del sistema frente al OWASP Top 10;
+- las secciones 12 y 13, el escaneo de vulnerabilidades con OWASP ZAP, Nikto y SQLmap, y los controles aplicados para corregir sus hallazgos;
+- la 14, las bitácoras de aplicación y de seguridad.
+
+Cada punto se acompaña de capturas del sistema en funcionamiento. La sección 15 reúne los enlaces al código fuente, al sistema publicado y al video, y la 16, la bibliografía.
 
 ## 3. Nombre y descripción del sistema
 
@@ -49,12 +58,13 @@ Tiene dos partes: una API REST en Django que guarda los datos en PostgreSQL, y u
 | --- | --- | --- |
 | Visitante (sin sesión) | Estudiante, docente o cualquier persona | Consultar el catálogo de equipos y buscar por nombre, marca y categoría |
 | Asistente de laboratorio | Auxiliar que atiende el laboratorio | Iniciar sesión, registrar préstamos, ver y cerrar sus propios préstamos, editar su perfil |
-| Administrador de laboratorio | Encargado del laboratorio | Lo anterior, más gestionar equipos, marcas y categorías, y ver todos los préstamos |
-| Administrador de seguridad | Responsable de las cuentas; la cuenta inicial se crea al instalar el sistema | Crear, modificar y desactivar cuentas; crear, modificar y eliminar roles y asignarlos a las cuentas (D15); consultar la bitácora de sesiones y la bitácora de seguridad (D28). No gestiona el inventario ni los préstamos (D18) |
+| Administrador de laboratorio | Encargado del laboratorio | Lo anterior, más gestionar equipos, marcas y categorías, ver todos los préstamos y consultar la bitácora de aplicación (D34) |
+| Administrador de seguridad (OSI) | Oficial de Seguridad de la Información, responsable de las cuentas; la cuenta inicial se crea al instalar el sistema | Crear, modificar y desactivar cuentas; crear, modificar y eliminar roles y asignarlos a las cuentas (D15); generar enlaces de activación y de restablecimiento (D24, D26); configurar los parámetros de seguridad (D33); consultar la bitácora de sesiones y la bitácora de seguridad (D28). No gestiona el inventario ni los préstamos (D18) |
+
 **Funcionamiento general**
 
 1. El visitante abre la aplicación y consulta el catálogo sin iniciar sesión.
-2. El personal inicia sesión con su código de usuario (por ejemplo, `usr.jperez`) y su contraseña; el servidor abre una sesión de 15 minutos y registra la hora de ingreso.
+2. El personal inicia sesión con su código de usuario (por ejemplo, `usr.jperez`) y su contraseña; el servidor abre una sesión de 15 minutos (duración configurable, D33) y registra la hora de ingreso.
 3. Para prestar, el usuario agrega equipos y cantidades a un carrito y define las fechas de préstamo y devolución.
 4. El servidor verifica que haya unidades disponibles (cantidad total menos cantidad prestada) y, si las hay, registra el préstamo y aumenta la cantidad prestada.
 5. Al marcar el préstamo como devuelto, las unidades vuelven a quedar disponibles.
@@ -70,7 +80,7 @@ Tiene dos partes: una API REST en Django que guarda los datos en PostgreSQL, y u
 2. Registrar cada préstamo con responsable, fecha de préstamo, fecha de devolución y cantidades, validando la disponibilidad antes de aceptarlo.
 3. Actualizar automáticamente las unidades prestadas al registrar un préstamo y al marcarlo como devuelto.
 4. Restringir las operaciones según el rol del usuario y permitir la consulta pública del catálogo.
-5. Registrar el inicio y cierre de sesión de cada usuario para fines de auditoría.
+5. Registrar el inicio y cierre de sesión de cada usuario y las operaciones del laboratorio, para fines de auditoría.
 6. Ofrecer la misma funcionalidad en navegador web y en dispositivos móviles.
 
 ## 5. Tecnología utilizada
@@ -99,8 +109,12 @@ La aplicación Flutter nunca accede directamente a la base de datos: cada operac
 | Cliente | provider 6.1 | Manejo del estado de la aplicación |
 | Cliente | file_picker 5.0 | Selección de imágenes al registrar equipos |
 | Infraestructura | Docker y Docker Compose | Contenedor de la API (Alpine Linux) y contenedor de PostgreSQL |
+| Infraestructura | Gunicorn | Servidor de producción de la API en el entorno publicado (D8) |
+| Infraestructura | nginx 1.30 | Puerta de entrada del entorno publicado: sirve la aplicación web compilada, reenvía las rutas de la API y aplica la redirección a HTTPS y HSTS (D8) |
+| Infraestructura | Servidor SMTP | Envío de los enlaces de activación y de restablecimiento al correo de cada cuenta (D32). En desarrollo, Mailpit los recibe sin enviarlos |
 | Herramientas | Git y GitHub | Control de versiones del código |
 | Herramientas | flake8 7 | Análisis estático de estilo del código Python |
+| Herramientas | OWASP ZAP 2.17, Nikto 2.6 y SQLmap 1.10 | Escaneo de vulnerabilidades: aplicación web y API (ZAP), configuración del servidor (Nikto) e inyección SQL (SQLmap). Secciones 12 y 13 |
 
 ## 6. Problemas o necesidades que el sistema resuelve
 
@@ -113,20 +127,20 @@ LabLend reemplaza el control manual del préstamo de equipos, que no permite sab
 | Hay equipos que no se devuelven a tiempo | La fecha de devolución es obligatoria y posterior a la de préstamo; se pueden filtrar los préstamos no devueltos por rango de fechas |
 | Estudiantes y docentes deben ir al laboratorio para preguntar qué equipos existen | Catálogo público con búsqueda por nombre, marca y categoría, con imagen y enlace a la ficha técnica |
 | Cualquiera con acceso al cuaderno puede registrar o modificar un préstamo | Cuentas personales con contraseña y permisos según el rol |
-| No queda constancia de quién operó el sistema ni cuándo | Bitácora con la hora de inicio y cierre de sesión de cada usuario |
+| No queda constancia de quién operó el sistema ni cuándo | Bitácora de sesiones, bitácora de seguridad y bitácora de aplicación, que registra cada préstamo y cada cambio del inventario con quién lo hizo |
 | El personal atiende desde distintos dispositivos | La misma aplicación funciona en navegador, móvil y escritorio |
 
 ## 7. Funcionalidad del sistema (módulos y funciones)
 
-Al terminar la reingeniería, LabLend tendrá 9 módulos: 7 que ya existen y 2 nuevos, gestión de roles y gestión de contraseñas. Las funciones y los roles describen el sistema terminado; la columna Estado indica el avance al 18 de octubre de 2026.
+Después de la reingeniería, LabLend tiene 9 módulos: 7 que ya existían y 2 nuevos, gestión de roles y gestión de contraseñas. La columna Estado indica el avance al 29 de noviembre de 2026.
 
 | Módulo | Funciones | Roles con acceso | Ruta en la API | Estado |
 | --- | --- | --- | --- | --- |
-| 1. Autenticación y sesión | Inicio de sesión con código de usuario (User ID) y contraseña; cierre de sesión; expiración de la sesión a los 15 minutos; mensaje de error genérico que no revela si el usuario existe | Todos los usuarios registrados | /user/token/, /user/logout/ | Implementado |
+| 1. Autenticación y sesión | Inicio de sesión con código de usuario (User ID) y contraseña; cierre de sesión; expiración de la sesión a los 15 minutos (configurable, D33); mensaje de error genérico que no revela si el usuario existe | Todos los usuarios registrados | /user/token/, /user/logout/ | Implementado |
 | 2. Perfil de usuario | Ver los datos propios y editar el nombre (el correo no se puede cambiar); cambiar la contraseña propia pidiendo la actual y validando la política | Todos los usuarios registrados | /user/me/ | Parcial: la contraseña propia se cambia desde el botón de llave de la barra superior, pidiendo la actual y validando la política; la aplicación aún no tiene una pantalla para editar el nombre propio |
 | 3. Gestión de usuarios (ABM) | Listar usuarios con filtros por rol, estado y correo; crear, modificar y desactivar usuarios; código de usuario (User ID) con formato estándar | Administrador de seguridad | /user/list/, /user/create/, /user/create/admin/, /user/manage/ | Implementado |
 | 4. Gestión de roles | Crear, modificar y eliminar roles; asignar permisos por función; asignar y quitar roles a usuarios; matriz de accesos | Administrador de seguridad | /user/roles/, /user/permissions/, /user/create/ y /user/manage/ (campo roles) | Implementado (D15, D16, D19): pantalla "Roles" para listar, crear, modificar y eliminar roles y elegir sus permisos, selección de roles en la creación y edición de cuentas, y vista de matriz de accesos |
-| 5. Gestión de contraseñas | Política de complejidad y longitud; vencimiento; historial de contraseñas; bloqueo al tercer intento fallido; desbloqueo y reinicio por el administrador; contraseñas iniciales generadas y guardadas en un gestor de contraseñas | Administrador de seguridad | Por definir | Implementado (D20 a D26): regla de complejidad y longitud, vencimiento a los 90 días, historial de las últimas 5 contraseñas, bloqueo al tercer intento fallido, y activación de cuentas nuevas y restablecimiento con enlaces que genera el administrador de seguridad |
+| 5. Gestión de contraseñas | Política de complejidad y longitud; vencimiento; historial de contraseñas; bloqueo al tercer intento fallido; desbloqueo y reinicio con un enlace enviado al correo; contraseña de la cuenta inicial generada y guardada en un gestor de contraseñas; parámetros de la política configurables | Administrador de seguridad; cada usuario para su propia contraseña | /user/manage/reset-link/, /user/password-link/, /user/security-parameters/, /user/password-policy/ | Implementado (D20 a D26, D32, D33): regla de complejidad y longitud, vencimiento a los 90 días, historial de las últimas 5 contraseñas, bloqueo al tercer intento fallido, activación de cuentas nuevas y restablecimiento con enlaces enviados al correo, y pantalla "Parámetros" para ajustar estos valores |
 | 6. Bitácoras | Consultar las horas de inicio y cierre de sesión de un usuario; consultar la bitácora de seguridad (inicios de sesión fallidos, cambios de cuentas, acciones rechazadas) con filtros por usuario, tipo y fecha; consultar la bitácora de aplicación (préstamos registrados y devueltos, y cambios del inventario) con filtros por usuario o equipo, tipo y fecha | Administrador de seguridad (sesiones y seguridad); administrador de laboratorio (aplicación) | /user/log/, /user/events/, /user/app-events/ | Implementado (D28, D34) |
 | 7. Inventario | Alta, edición y baja de equipos (nombre, descripción, enlace, número de serie, cantidad, imagen); gestión de marcas y categorías; búsqueda por similitud de nombre y filtros por marca y categoría | Administrador de laboratorio para editar; todos, incluso visitantes, para consultar | /item/items/, /item/brands/, /item/categories/, /item/list/ | Implementado |
 | 8. Préstamos | Carrito de equipos; registro del préstamo con fechas y cantidades; validación de disponibilidad; marcar como devuelto; búsqueda por rango de fechas, estado y correo. El asistente ve solo sus préstamos y el administrador ve todos | Administrador de laboratorio, asistente | /loan/loan/ | Implementado |
@@ -134,7 +148,7 @@ Al terminar la reingeniería, LabLend tendrá 9 módulos: 7 que ya existen y 2 n
 
 ## 8. Alcance de la reingeniería del sistema
 
-La revisión del código del servidor (backend/app) y de la aplicación (frontend/lib) encontró 34 deficiencias de seguridad, y la reingeniería las corrige todas. Cada fila indica la deficiencia, su corrección, la sección donde se demuestra y su categoría en el [OWASP Top 10:2025](https://top10.owasp.org/2025); la columna Estado indica el avance al 18 de octubre de 2026.
+La revisión del código del servidor (backend/app) y de la aplicación (frontend/lib) encontró 36 deficiencias de seguridad, y la reingeniería las corrige todas. Cada fila indica la deficiencia, su corrección, la sección donde se demuestra y su categoría en el [OWASP Top 10:2025](https://top10.owasp.org/2025); la columna Estado indica el avance al 29 de noviembre de 2026. La sección 11 resume esta clasificación por categoría.
 
 Categorías OWASP usadas: A01 Control de acceso roto, A02 Configuración de seguridad incorrecta, A03 Fallas en la cadena de suministro de software, A04 Fallas criptográficas, A06 Diseño inseguro, A07 Fallas de autenticación, A09 Fallas en el registro y las alertas de seguridad, A10 Manejo incorrecto de condiciones excepcionales. La revisión no encontró casos de A05 Inyección ni de A08 Fallas de integridad del software o de los datos: el código no usa SQL directo, y todas las consultas pasan por el ORM de Django, que trata los datos del usuario como parámetros. La descripción de cada categoría, en español y en inglés, y las deficiencias que le corresponden están en [owasp-top10.md](owasp-top10.md).
 
@@ -142,16 +156,18 @@ Categorías OWASP usadas: A01 Control de acceso roto, A02 Configuración de segu
 
 | N.º | Deficiencia encontrada | Corrección | Se demuestra en | OWASP | Estado |
 | --- | --- | --- | --- | --- | --- |
-| D1 | La clave secreta de Django (SECRET_KEY) está escrita en settings.py y publicada en GitHub | Leerla de la variable de entorno DJANGO_SECRET_KEY, sin valor por defecto (el servidor no arranca sin ella), y generar una nueva por instalación | 10 (seguridad por defecto) | A04 | Implementado |
-| D2 | La contraseña del correo Gmail está en settings.py, y docker-compose.yml usa las credenciales de base de datos de ejemplo (changeme) | Credenciales de base de datos en variables de entorno (archivo .env fuera del repositorio); eliminar la configuración de Gmail, que el sistema no usa; cambiar las contraseñas expuestas, que siguen en el historial de git. Cuando el sistema volvió a enviar correos (D32), el servidor de correo y sus credenciales se leen de variables de entorno, como las de la base de datos | 10 (seguridad por defecto, minimizar la superficie de ataque) | A02 | Implementado |
+| D1 | La clave secreta de Django (SECRET_KEY) está escrita en settings.py y publicada en GitHub | Leerla de la variable de entorno DJANGO_SECRET_KEY, sin valor por defecto (el servidor no arranca sin ella), y generar una nueva por instalación | 11 y 10 (seguridad por defecto) | A04 | Implementado |
+| D2 | La contraseña del correo Gmail está en settings.py, y docker-compose.yml usa las credenciales de base de datos de ejemplo (changeme) | Credenciales de base de datos en variables de entorno (archivo .env fuera del repositorio); eliminar la configuración de Gmail, que el sistema no usa; cambiar las contraseñas expuestas, que siguen en el historial de git. Cuando el sistema volvió a enviar correos (D32), el servidor de correo y sus credenciales se leen de variables de entorno, como las de la base de datos | 11 y 10 (seguridad por defecto, minimizar la superficie de ataque) | A02 | Implementado |
 | D3 | Cada migración crea un superusuario con correo y contraseña fijos, escritos en core/models.py y core/signals.py | Eliminar la creación automática; la cuenta inicial es un administrador de seguridad creado con un comando (create_initial_admin), con una contraseña generada y guardada en el gestor de contraseñas | 9.3 y 10 (mecanismo menos común) | A07 | Implementado |
 | D4 | La aplicación Flutter inicia sesión como superadministrador al arrancar, con esa contraseña escrita en frontend/lib/main.dart, así que todos los usuarios comparten la misma cuenta | Eliminar el inicio automático: cada persona entra por la pantalla de login con su propia cuenta; las vistas previas de desarrollo reciben la cuenta con --dart-define | 10 (mecanismo menos común) | A07 | Implementado |
-| D5 | DEBUG=True: ante un error, el servidor muestra el código, la configuración y las rutas | DEBUG desactivado por defecto (solo se activa con DJANGO_DEBUG en desarrollo) y ALLOWED_HOSTS limitado al dominio del hosting (DJANGO_ALLOWED_HOSTS); sin DEBUG, el servidor no arranca si faltan los dominios permitidos o los orígenes de CORS | 10 (fallar de forma segura, seguridad por defecto) | A02 | Implementado |
+| D5 | DEBUG=True: ante un error, el servidor muestra el código, la configuración y las rutas | DEBUG desactivado por defecto (solo se activa con DJANGO_DEBUG en desarrollo) y ALLOWED_HOSTS limitado al dominio del hosting (DJANGO_ALLOWED_HOSTS); sin DEBUG, el servidor no arranca si faltan los dominios permitidos o los orígenes de CORS | 11 y 10 (fallar de forma segura, seguridad por defecto) | A02 | Implementado |
 | D6 | CORS acepta peticiones con credenciales desde cualquier origen | Aceptar solo el dominio del sistema, configurado en la variable de entorno CORS_ALLOWED_ORIGINS | 10 (minimizar la superficie de ataque) | A01 | Implementado |
-| D7 | La cookie de sesión se puede leer desde JavaScript (SESSION_COOKIE_HTTPONLY=False) | Cookie HttpOnly y SameSite=Lax, sirviendo la aplicación y la API desde el mismo dominio | 10 (defensa en profundidad) | A02 | Implementado |
-| D8 | El sistema funciona por HTTP con el servidor de desarrollo de Django (runserver) | HTTPS del hosting con HSTS y redirección, y un servidor de producción (Gunicorn) | 10 (seguridad por defecto) | A04 | Implementado |
-| D9 | El panel de administración de Django está activo en /admin/ y permite gestionar usuarios fuera de la aplicación | Eliminar el panel en todos los entornos, no solo en producción: se quitan la ruta /admin/ y la aplicación django.contrib.admin, así que /admin/ responde 404. Usuarios y roles se gestionan solo desde la aplicación, donde pasan por los permisos y el registro de sesiones | 10 (minimizar la superficie de ataque) | A02 | Implementado |
-| D10 | Django 3.2 y Pillow 8.2 ya no reciben parches de seguridad (Django 3.2 perdió soporte en abril de 2024) | Actualizar a Django 5.2 LTS con Python 3.12 y PostgreSQL 17, y a versiones con soporte de las demás librerías | 10 (seguridad por defecto) | A03 | Implementado |
+| D7 | La cookie de sesión se puede leer desde JavaScript (SESSION_COOKIE_HTTPONLY=False) | Cookie HttpOnly y SameSite=Lax, sirviendo la aplicación y la API desde el mismo dominio | 11 y 10 (defensa en profundidad) | A02 | Implementado |
+| D8 | El sistema funciona por HTTP con el servidor de desarrollo de Django (runserver) | HTTPS del hosting con HSTS y redirección, y un servidor de producción (Gunicorn) | 11 y 10 (seguridad por defecto) | A04 | Implementado |
+| D9 | El panel de administración de Django está activo en /admin/ y permite gestionar usuarios fuera de la aplicación | Eliminar el panel en todos los entornos, no solo en producción: se quitan la ruta /admin/ y la aplicación django.contrib.admin, así que /admin/ responde 404. Usuarios y roles se gestionan solo desde la aplicación, donde pasan por los permisos y el registro de sesiones | 11 y 10 (minimizar la superficie de ataque) | A02 | Implementado |
+| D10 | Django 3.2 y Pillow 8.2 ya no reciben parches de seguridad (Django 3.2 perdió soporte en abril de 2024) | Actualizar a Django 5.2 LTS con Python 3.12 y PostgreSQL 17, y a versiones con soporte de las demás librerías | 11 y 10 (seguridad por defecto) | A03 | Implementado |
+| D35 | El servidor no envía ninguna cabecera de seguridad de navegador. Sin `Content-Security-Policy`, el navegador ejecuta scripts, estilos y conexiones de cualquier origen, así que una inyección de HTML se ejecutaría sin obstáculo. Sin protección contra *clickjacking*, la aplicación puede incrustarse en un `<iframe>` de otro sitio que le superponga una interfaz falsa para capturar clics sobre acciones reales. Además, las páginas de error de nginx publican su versión, 1.29.8, de una rama que ya no recibe parches. OWASP ZAP las detectó como las dos únicas alertas de riesgo medio (secciones 12 y 13) | CSP estricta en `hosting/nginx.conf` con `default-src 'self'`. La página ya no tiene scripts en línea (`frontend/web/index.html` carga `flutter_bootstrap.js`), así que no hace falta `'unsafe-inline'` ni autorizar scripts por hash, que había que recalcular en cada compilación. Los estilos que inserta Flutter se aceptan solo con un *nonce*: un valor aleatorio que nginx genera en cada carga, escribe en la CSP y en `index.html`, y que `flutter_bootstrap.js` entrega a Flutter. Contra clickjacking, `frame-ancestors 'none'` y `X-Frame-Options: DENY`. También se agregan `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` (cámara, micrófono, ubicación, pagos y USB apagados) y las tres cabeceras de aislamiento entre orígenes. `server_tokens off` deja de publicar la versión, y nginx pasa a la rama estable 1.30. Las carpetas de la aplicación responden 404, como cualquier ruta inexistente. `hosting/deploy.sh` recarga nginx en cada despliegue, porque nginx no vuelve a leer su configuración solo | 11, 12 y 13 | A02 | Implementado |
+| D36 | CanvasKit, el motor de render de Flutter (unos 37 MB de WebAssembly), se descarga en cada visita desde `https://www.gstatic.com`. Un tercero ejecuta código en el origen de la aplicación, y una interrupción o un compromiso de ese CDN afecta al sistema. Además, la visita queda registrada en un servidor ajeno, y la CSP de D35 tendría que autorizar un origen externo | Compilar con `flutter build web --no-web-resources-cdn --csp`: el motor viene dentro del paquete y se sirve desde el propio dominio, sin código generado en tiempo de ejecución. La aplicación dejó de depender de terceros para arrancar y la CSP pudo quedar en `default-src 'self'`. `hosting/deploy.sh` compila con esos flags, y `hosting/up.sh` se detiene si la compilación no trae CanvasKit local | 11, 12 y 13 | A03 | Implementado |
 
 ### 8.2 Usuarios y autenticación
 
@@ -213,7 +229,7 @@ Reglas que acompañan la matriz:
 | D20 | Al cambiar una contraseña no se valida la política (UserSerializer.update en user/serializers.py) | Validar la política en toda creación y cambio de contraseña, respondiendo 400 con los requisitos que no se cumplen | 9.3 | A07 | Implementado |
 | D21 | Las contraseñas no vencen | Vencimiento a los 90 días. El usuario la renueva por su cuenta, sin intervención del administrador: inicia sesión con la contraseña vencida y el sistema le exige cambiarla antes de cualquier otra acción, ingresando la actual y una nueva. Mientras no la cambie, el servidor solo acepta el cambio de contraseña y el cierre de sesión, así que una aplicación modificada no puede saltarse el paso. Los 90 días se cuentan desde que el usuario eligió su contraseña, también cuando la definió con un enlace (D24, D26). Implementación: la vigencia es un parámetro de seguridad (`password_max_age_days`, 90 días por omisión, D33), contada desde `password_changed_at` (D26), que se actualiza con cada contraseña elegida. El inicio de sesión responde `password_expired: true` y queda en la bitácora de seguridad. Un middleware (PasswordExpiredMiddleware) revisa cada petición, no cada vista, y mientras la contraseña esté vencida responde 403 con el código `password_expired` a todo salvo el inicio de sesión, el cierre de sesión, la verificación de estado (sin datos, la aplicación la usa para saber si hay conexión) y /user/me/; en /user/me/ solo acepta el cambio de contraseña, con la actual (D14) y respetando el historial (D22). Al cambiar la contraseña propia la sesión actual sigue abierta y se cierran las demás. En la aplicación, la pantalla "Su contraseña venció" aparece al iniciar sesión y no se puede cerrar: solo cambiarla o cerrar la sesión. La misma pantalla, como "Cambiar contraseña", se abre en cualquier momento con el botón de llave de la barra superior. Al probarlo se corrigió un error previo de la aplicación web: usaba el token CSRF anterior al inicio de sesión, así que la primera escritura tras iniciar sesión fallaba | 9.3 | A07 | Implementado |
 | D22 | El historial de contraseñas está instalado pero no configurado, así que se puede reutilizar una contraseña anterior | Impedir reutilizar las últimas 5 contraseñas, en todo cambio: el propio (D14), por vencimiento (D21) y con un enlace (D24, D26). Las últimas 5 son la actual y las 4 anteriores; una más antigua sí se puede volver a usar. Se aplica hoy al cambio propio (/user/me/), al que hace el administrador de seguridad (/user/manage/) y al comando changepassword, con el mensaje "La contraseña no puede ser igual a la actual ni a las 4 anteriores."; D21, D24 y D26 lo heredan al validar con la misma política. El historial guarda solo hashes PBKDF2-SHA256 de 1 000 000 de iteraciones con una sal por usuario (el paquete no admite Argon2), con las iteraciones fijas en el código para que una actualización de Django no deje de reconocer las contraseñas anteriores | 9.3 | A07 | Implementado |
-| D23 | No hay bloqueo de cuenta, solo un límite de 3 intentos por minuto que se reinicia solo | Bloquear la cuenta al tercer intento fallido; se desbloquea con un enlace de restablecimiento generado por el administrador de seguridad (D24). Implementación: se cuentan los inicios de sesión fallidos seguidos de cada cuenta (`failed_login_attempts`, en la base de datos, así que los intentos simultáneos también cuentan) y se bloquea al tercero (`locked_at`; el número de intentos es el parámetro de seguridad `login_max_failed_attempts`, 3 por omisión, D33); un inicio de sesión exitoso reinicia el conteo. Una cuenta bloqueada no entra ni con la contraseña correcta, y recibe exactamente la misma respuesta que un código inexistente ("Código de usuario o contraseña incorrectos"), porque un mensaje de "cuenta bloqueada" revelaría qué códigos existen (D12); la pantalla "Recuperar contraseña" explica que hay que pedir un enlace. Elegir una contraseña nueva desbloquea la cuenta: con el enlace de restablecimiento o, para un administrador de seguridad (que no recibe enlaces, D27), con `changepassword` en el servidor. La edición de la cuenta muestra al administrador de seguridad que está bloqueada. El bloqueo, los intentos sobre una cuenta bloqueada y el desbloqueo quedan en la bitácora de seguridad. Riesgo aceptado: como los códigos de usuario son predecibles (`usr.jperez`), cualquiera puede bloquear una cuenta ajena con tres intentos; lo exige la política, y el desbloqueo con un enlace lo resuelve. Las sesiones abiertas de una cuenta no se cierran al bloquearla, porque el bloqueo detiene a quien prueba contraseñas, no a quien ya inició sesión | 9.3 | A07 | Implementado |
+| D23 | No hay bloqueo de cuenta, solo un límite de 3 intentos por minuto que se reinicia solo | Bloquear la cuenta al tercer intento fallido; se desbloquea con un enlace de restablecimiento generado por el administrador de seguridad (D24). Implementación: se cuentan los inicios de sesión fallidos seguidos de cada cuenta (`failed_login_attempts`, en la base de datos, así que los intentos simultáneos también cuentan) y se bloquea al tercero (`locked_at`; el número de intentos es el parámetro de seguridad `login_max_failed_attempts`, 3 por omisión, D33); un inicio de sesión exitoso reinicia el conteo. Una cuenta bloqueada no entra ni con la contraseña correcta, y recibe exactamente la misma respuesta que un código inexistente ("Código de usuario o contraseña incorrectos"), porque un mensaje de "cuenta bloqueada" revelaría qué códigos existen (D12); la pantalla "Recuperar contraseña" explica que hay que pedir un enlace. Elegir una contraseña nueva desbloquea la cuenta: con el enlace de restablecimiento o, para un administrador de seguridad (que no recibe enlaces, D27), con `changepassword` en el servidor, o sin cambiarla con `unlock_account`. La edición de la cuenta muestra al administrador de seguridad que está bloqueada. El bloqueo, los intentos sobre una cuenta bloqueada y el desbloqueo quedan en la bitácora de seguridad. Riesgo aceptado: como los códigos de usuario son predecibles (`usr.jperez`), cualquiera puede bloquear una cuenta ajena con tres intentos; lo exige la política, y el desbloqueo con un enlace lo resuelve. Las sesiones abiertas de una cuenta no se cierran al bloquearla, porque el bloqueo detiene a quien prueba contraseñas, no a quien ya inició sesión | 9.3 | A07 | Implementado |
 | D24 | No se puede desbloquear una cuenta ni reiniciar una contraseña, y el botón "Recuperar contraseña" no hace nada | Si el usuario olvidó su contraseña o su cuenta está bloqueada, lo solicita al administrador de seguridad, que genera un enlace de restablecimiento de un solo uso con vencimiento de 24 horas. Al generarlo, la contraseña anterior deja de funcionar y se cierran las sesiones abiertas de la cuenta, por si estaba comprometida. El usuario abre el enlace, ve su código de usuario y elige una nueva contraseña que cumpla la política; el enlace deja de funcionar al usarse. Ninguna contraseña viaja por correo ni por otro medio, y el administrador nunca la conoce. El botón "Recuperar contraseña" indica que se debe pedir el enlace al administrador de seguridad. Implementación: modelo PasswordLink, que guarda solo el hash SHA-256 del enlace (quien lea la base de datos no puede usar los enlaces pendientes). El administrador de seguridad lo genera desde la edición de la cuenta (/user/manage/reset-link/), y el sistema lo envía al correo de la cuenta (D32); generar uno nuevo anula el anterior. Para cerrar las sesiones basta con invalidar la contraseña: Django compara en cada petición un hash de la contraseña guardado en la sesión. La persona abre el enlace en la aplicación web (`?enlace=…`), que lo revisa en /user/password-link/check/ y guarda la contraseña en /user/password-link/; el enlace viaja en el cuerpo de la petición, no en la dirección de la API, para que no quede en los registros del servidor. Un enlace usado, vencido o de una cuenta desactivada recibe el mismo mensaje. No se generan enlaces para cuentas de administrador de seguridad (D27; esas cuentas se recuperan en el servidor con changepassword) ni para cuentas desactivadas. La generación y el restablecimiento quedan en la bitácora de seguridad, sin el enlace. El enlace se arma con la variable FRONTEND_URL, obligatoria en producción. El desbloqueo de cuentas se agrega con D23 | 9.3 y 10 (menos asombro) | A07 | Implementado |
 | D25 | El algoritmo de hash de contraseñas no está definido ni documentado (se usa PBKDF2-SHA256 por omisión) | Argon2id, el algoritmo que recomiendan OWASP (Password Storage Cheat Sheet) y Django, ganador de la Password Hashing Competition (RFC 9106). Requiere mucha memoria en cada intento (100 MiB, 2 pasadas, paralelismo 8, los valores de Django, superiores al mínimo de OWASP), lo que encarece los ataques con GPU o hardware dedicado. Definido en `PASSWORD_HASHERS` (settings.py) como el único algoritmo aceptado, y documentado en la política de contraseñas. No se mantiene PBKDF2-SHA256 para hashes anteriores: el sistema entra en producción con la base de datos vacía, así que no existen contraseñas guardadas con otro algoritmo | 9.3 | A04 | Implementado |
 | D26 | No hay un procedimiento para generar ni resguardar las contraseñas de los usuarios: el administrador las escribe a mano | Las cuentas nuevas no reciben una contraseña: al crearlas, el sistema genera automáticamente un enlace de activación de un solo uso con vencimiento de 24 horas y lo envía al correo de la persona (D32). Al abrirlo, la persona ve su código de usuario y elige su contraseña. Si el enlace vence, el administrador genera otro. No se envían contraseñas por correo, porque quedarían legibles en la bandeja de entrada: el correo lleva solo el enlace, que sirve una vez y vence. La excepción es la cuenta inicial, que se crea antes de que exista la aplicación: create_initial_admin genera su contraseña al azar y la muestra una sola vez, para guardarla en un gestor de contraseñas (por ejemplo Bitwarden o KeePassXC). Implementación: /user/create/ y /user/create/admin/ responden 400 si la petición trae una contraseña, crean la cuenta sin contraseña utilizable y envían el enlace de activación al correo de la cuenta (D32); al terminar el registro, la aplicación muestra a qué correo se envió. El enlace usa el mismo mecanismo que el de restablecimiento (D24): se guarda solo su hash, vence a las 24 horas, sirve una vez y la página de la aplicación lo presenta como "Activar su cuenta". La cuenta guarda cuándo eligió su contraseña (`password_changed_at`, que usará el vencimiento de D21); mientras está vacío la cuenta está pendiente de activación, no puede iniciar sesión y la edición de la cuenta ofrece "Generar enlace de activación" en lugar del de restablecimiento. Las cuentas que ya existían al aplicar la migración se marcan como activadas. La creación, el enlace de activación y la activación quedan en la bitácora de seguridad | 9.3 | A06 | Implementado |
@@ -224,17 +240,15 @@ Reglas que acompañan la matriz:
 
 | N.º | Deficiencia encontrada | Corrección | Se demuestra en | OWASP | Estado |
 | --- | --- | --- | --- | --- | --- |
-| D28 | Solo se registran el inicio y el cierre de sesión: los intentos fallidos, los bloqueos, los desbloqueos y los cambios de roles y permisos no dejan rastro | Registrar estos eventos de seguridad con fecha, usuario y acción, consultables por el administrador de seguridad. Bitácora de seguridad en una tabla propia, separada de la bitácora de sesiones, que solo crece: los eventos no se pueden modificar ni eliminar, ni desde la API ni desde el código, así que quien actúa no puede borrar su rastro. Cada evento guarda fecha, tipo, quién actuó, la cuenta afectada, la IP y el detalle (por ejemplo, qué campos cambiaron y sus valores anteriores y nuevos). Se registran hoy: inicio y cierre de sesión, inicio de sesión fallido, inicio de sesión rechazado por el límite de intentos, creación de cuentas (también la inicial), cambios hechos por el administrador (rol, estado y nombre), cambios del propio perfil y de la propia contraseña, la contraseña actual incorrecta al cambiar la contraseña propia (D14), los enlaces de restablecimiento generados y las contraseñas restablecidas con un enlace (D24), los enlaces de activación generados y las cuentas activadas (D26), los bloqueos por intentos fallidos y los desbloqueos (D23), los inicios de sesión con la contraseña vencida (D21), y toda acción rechazada por permisos. Nunca se guardan contraseñas: de un inicio de sesión fallido con un código inexistente solo se guarda el texto si tiene la forma de un código de usuario, por si alguien escribió su contraseña en ese campo. El administrador de seguridad la consulta en /user/events/ y en la pantalla "Bitácora de seguridad", filtrando por código de usuario, tipo de evento y fechas. También se registran la creación, modificación y eliminación de roles, con sus permisos anteriores y nuevos, y los roles asignados y quitados a cada cuenta (D15) | 9.2 y 9.3 | A09 | Implementado |
+| D28 | Solo se registran el inicio y el cierre de sesión: los intentos fallidos, los bloqueos, los desbloqueos y los cambios de roles y permisos no dejan rastro | Registrar estos eventos de seguridad con fecha, usuario y acción, consultables por el administrador de seguridad. Bitácora de seguridad en una tabla propia, separada de la bitácora de sesiones, que solo crece: los eventos no se pueden modificar ni eliminar, ni desde la API ni desde el código, así que quien actúa no puede borrar su rastro. Cada evento guarda fecha, tipo, quién actuó, la cuenta afectada, la IP y el detalle (por ejemplo, qué campos cambiaron y sus valores anteriores y nuevos). Se registran hoy: inicio y cierre de sesión, inicio de sesión fallido, inicio de sesión rechazado por el límite de intentos, creación de cuentas (también la inicial), cambios hechos por el administrador (rol, estado y nombre), cambios del propio perfil y de la propia contraseña, la contraseña actual incorrecta al cambiar la contraseña propia (D14), los enlaces de restablecimiento generados y las contraseñas restablecidas con un enlace (D24), los enlaces de activación generados y las cuentas activadas (D26), los bloqueos por intentos fallidos y los desbloqueos (D23), los inicios de sesión con la contraseña vencida (D21), y toda acción rechazada por permisos. Nunca se guardan contraseñas: de un inicio de sesión fallido con un código inexistente solo se guarda el texto si tiene la forma de un código de usuario, por si alguien escribió su contraseña en ese campo. El administrador de seguridad la consulta en /user/events/ y en la pantalla "Bitácora de seguridad", filtrando por código de usuario, tipo de evento y fechas. También se registran la creación, modificación y eliminación de roles, con sus permisos anteriores y nuevos, y los roles asignados y quitados a cada cuenta (D15) | 14 | A09 | Implementado |
 | D34 | Las operaciones críticas del laboratorio no dejan rastro: un préstamo registrado o devuelto, o un equipo creado, modificado o eliminado, solo cambia los datos, así que no se puede saber quién prestó un equipo, quién bajó su cantidad ni quién lo eliminó | Bitácora de aplicación, separada de la de seguridad porque la revisan personas distintas: el personal del laboratorio revisa sus operaciones y el administrador de seguridad, las cuentas (segregación de roles, D18). Registra el préstamo registrado y el devuelto (quién lo registró o cerró, de quién es, qué equipos y cuántas unidades, y la fecha de devolución), y la creación, modificación y eliminación de equipos, marcas y categorías (sus datos al crearlos o eliminarlos y, al modificarlos, solo los campos que cambiaron, con su valor anterior y el nuevo). Igual que la de seguridad, solo crece: sus eventos no se pueden modificar ni eliminar. Cada operación y su evento se guardan juntos, en una transacción: si el evento no se puede guardar, la operación tampoco queda, así que no hay préstamos sin rastro. Una operación rechazada (por ejemplo, un préstamo sin stock) no genera evento, porque no cambió nada. Implementación: modelo `ApplicationEvent` (core/models.py), que comparte con `SecurityEvent` la base `EventLog` y su bloqueo de modificaciones; se registra con `record_app_event` (core/audit.py) desde las vistas de préstamos (loan/views.py) y de inventario (item/views.py). Guarda el número y el nombre del registro como texto, sin clave foránea, para que el evento se siga leyendo después de eliminar el equipo. Se consulta en /user/app-events/ y en la pantalla "Bitácora de aplicación", buscando por código de usuario o por nombre del equipo, marca o categoría, y filtrando por tipo de evento y fechas. Requiere el permiso nuevo `ver_bitacora_aplicacion`, que tiene el rol AdministradorLaboratorio; el asistente y el administrador de seguridad no lo tienen | 14 | A09 | Implementado |
-| D35 | El servidor no envía ninguna cabecera de seguridad de navegador: sin `Content-Security-Policy`, el navegador ejecuta scripts, estilos y conexiones de cualquier origen, de modo que una inyección de HTML se ejecutaría sin obstáculo; y sin protección contra *clickjacking*, la aplicación puede incrustarse en un `<iframe>` de otro sitio que le superponga una interfaz falsa para capturar clics sobre acciones reales. Detectadas por OWASP ZAP como las dos únicas alertas de riesgo medio (secciones 12 y 13) | CSP estricta en `hosting/nginx.conf` con `default-src 'self'`: los dos bloques `<script>` en línea que genera `flutter build web` se autorizan por su hash SHA-256 y no con `'unsafe-inline'`, y `hosting/csp-hashes.sh` los recalcula tras cada compilación. Contra clickjacking, `frame-ancestors 'none'` y `X-Frame-Options: DENY`. Se añaden además `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` (cámara, micrófono, geolocalización, pagos y USB apagados), las tres cabeceras de aislamiento entre orígenes y `server_tokens off` para no publicar la versión de nginx. Riesgo aceptado y documentado: `style-src` conserva `'unsafe-inline'` porque Flutter inyecta estilos en tiempo de ejecución y no permite firmarlos; habilita estilos, no scripts | 11, 12, 13 | A02 | Implementado |
-| D36 | CanvasKit, el motor de render de Flutter (unos 37 MB de WebAssembly), se descarga en cada visita desde `https://www.gstatic.com`: un tercero ejecuta código en el origen de la aplicación, una interrupción o un compromiso de ese CDN afecta al sistema, y la visita queda registrada en un servidor ajeno. Además obligaba a que la CSP de D35 autorizara un origen externo | Compilar con `flutter build web --no-web-resources-cdn`: el motor ya venía dentro del paquete y ahora se sirve desde el propio dominio. La aplicación dejó de depender de terceros para arrancar, funciona sin salida a internet y la CSP pudo quedar en `default-src 'self'` | 11, 12, 13 | A03 | Implementado |
-| D29 | Si una validación del modelo falla, por ejemplo un préstamo con la fecha de devolución anterior a la de préstamo, la API responde con error 500 en lugar de 400 y, con DEBUG activo, muestra la traza completa | Convertir los errores de validación en respuestas 400 con un mensaje claro, revertir el préstamo completo si falla, y registrar los errores inesperados sin mostrar detalles internos | 10 (fallar de forma segura) | A10 | Implementado |
+| D29 | Si una validación del modelo falla, por ejemplo un préstamo con la fecha de devolución anterior a la de préstamo, la API responde con error 500 en lugar de 400 y, con DEBUG activo, muestra la traza completa | Convertir los errores de validación en respuestas 400 con un mensaje claro, revertir el préstamo completo si falla, y registrar los errores inesperados sin mostrar detalles internos | 11 y 10 (fallar de forma segura) | A10 | Implementado |
 
-## 9. Gestión de usuarios, roles y contraseñas
+## 9. Esquema de seguridad
 
 Esta sección describe cómo quedó el sistema después de la reingeniería. La sección 8 enumera las deficiencias y su corrección; aquí se explica el funcionamiento resultante, con la deficiencia que lo originó entre paréntesis.
 
-### 9.1 Gestión de usuarios
+### 9.1 Gestión de usuarios: altas, bajas y modificaciones
 
 **Identificación.** Se inicia sesión con un **código de usuario** (User ID), no con el correo (D11). El código se genera al crear la cuenta con un formato estándar: prefijo, inicial del primer nombre y apellido paterno, en minúsculas y sin tildes ni ñ. El administrador de seguridad lleva el prefijo `adm.` y las demás cuentas `usr.`; si el código ya existe se le agrega un número. El código **no cambia** aunque después se edite el nombre, así que sirve como identificador estable en las bitácoras.
 
@@ -251,7 +265,8 @@ El **correo tampoco se puede modificar** (D14): se fija al crear la cuenta. Ni e
 | Uso | La cuenta inicia sesión con su código y su contraseña |
 | Bloqueo | Al tercer intento fallido seguido, la cuenta queda bloqueada (D23) |
 | Restablecimiento | El administrador de seguridad genera un enlace que repone la contraseña y desbloquea la cuenta (D24) |
-| Baja | La cuenta se desactiva; no se elimina, para no perder su rastro en las bitácoras |
+| Modificación | El administrador de seguridad cambia el nombre, los roles y el estado de la cuenta. El código de usuario y el correo no cambian (D11, D14) |
+| Baja | La cuenta se desactiva; no se elimina, para no perder su rastro en las bitácoras. Se puede reactivar |
 
 La cuenta inicial del sistema no se crea desde la aplicación sino con el comando `create_initial_admin` en el servidor, que se niega a ejecutarse si ya existe un administrador de seguridad (D3). Su contraseña se genera al azar y se muestra una sola vez.
 
@@ -263,7 +278,7 @@ La cuenta inicial del sistema no se crea desde la aplicación sino con el comand
 >
 > **Captura 9.1.4** — Respuesta 403 al intentar entrar a la gestión de cuentas con un rol de laboratorio.
 
-### 9.2 Gestión de roles y permisos
+### 9.2 Gestión de roles y matriz de accesos
 
 **Roles en la base de datos.** Antes había dos roles fijos escritos en el código y no se podían crear ni modificar (D15). Ahora los roles viven en la base de datos con sus permisos por función, se administran desde la pantalla "Roles" de la aplicación, y una cuenta puede tener uno o varios.
 
@@ -291,7 +306,21 @@ La cuenta inicial del sistema no se crea desde la aplicación sino con el comand
 
 ### 9.3 Gestión de contraseñas
 
-La política completa, con sus reglas y sus mensajes, está en [politica-contrasenas.md](politica-contrasenas.md). Aquí va el resumen de cómo se protege cada contraseña.
+La política completa, con sus reglas y sus mensajes, está en [politica-contrasenas.md](politica-contrasenas.md). Aquí va el resumen de cómo se protege cada contraseña. La tabla relaciona cada política que pide el enunciado con su implementación:
+
+| Política | Cómo se cumple en LabLend | Deficiencia |
+| --- | --- | --- |
+| Complejidad | Al menos 1 minúscula, 1 mayúscula, 1 dígito y 1 caracter especial; no puede ser común, solo numérica ni parecida al código de usuario o al correo | D20 |
+| Longitud | Al menos 12 letras, así que la contraseña tiene como mínimo 14 caracteres | D20 |
+| Tiempo de vida útil | Vence a los 90 días; al vencer, el sistema exige cambiarla antes de cualquier otra acción | D21 |
+| Control de histórico | No se pueden reutilizar las últimas 5 contraseñas | D22 |
+| Bloqueo al tercer intento | La cuenta se bloquea al tercer inicio de sesión fallido seguido | D23 |
+| Desbloqueo | Con el enlace de restablecimiento: elegir una contraseña nueva desbloquea la cuenta | D23, D24 |
+| Reinicio | Enlace de restablecimiento de un solo uso, válido 24 horas, enviado al correo de la cuenta | D24, D32 |
+| Protocolo de encriptación | Hash Argon2id para las contraseñas y SHA-256 para los enlaces; HTTPS con HSTS para el tráfico | D25, D24, D8 |
+| Gestor de contraseñas | La única contraseña que genera el sistema es la de la cuenta inicial del OSI, y se guarda en el gestor de contraseñas del equipo, por ejemplo Bitwarden o KeePassXC (sección 9.4). Las demás cuentas eligen la suya con su enlace de activación, así que el sistema no genera otras contraseñas que haya que resguardar | D26 |
+
+Todos los valores numéricos de la tabla son parámetros de seguridad que el administrador de seguridad ajusta desde la aplicación (D33).
 
 **Cómo se guardan.** Con **Argon2id** (D25), el algoritmo que recomiendan OWASP en su *Password Storage Cheat Sheet* y Django, ganador de la Password Hashing Competition y especificado en el RFC 9106. Con los valores de Django, cada verificación exige unos 100 MiB de memoria, 2 pasadas y paralelismo 8. Esa exigencia de memoria es la defensa: encarece el ataque por fuerza bruta con hardware especializado, que es justamente lo que vuelve barato a un algoritmo liviano. Antes no estaba definido y se usaba PBKDF2-SHA256 por omisión, sin documentarlo.
 
@@ -309,7 +338,7 @@ La política completa, con sus reglas y sus mensajes, está en [politica-contras
 
 Elegir una contraseña nueva, por cualquiera de estos caminos, **también desbloquea la cuenta y reinicia el plazo de vigencia**: está implementado en un solo lugar, el método `set_password` del modelo de usuario (`core/models.py`), de modo que ningún camino puede olvidarse de hacerlo.
 
-Para las cuentas de administrador de seguridad no se generan enlaces. Si una pierde su contraseña o queda bloqueada, se repone desde el servidor con `changepassword`, que aplica la misma política.
+Para las cuentas de administrador de seguridad no se generan enlaces. Se recuperan desde el servidor: si una queda bloqueada pero su dueño recuerda la contraseña, `unlock_account` la desbloquea sin cambiarla y queda en la bitácora; si además olvidó la contraseña, `changepassword` asigna una nueva, que cumple la misma política.
 
 **Parámetros configurables.** Los números de esta sección son los valores por omisión. El administrador de seguridad los cambia desde la pantalla **Parámetros** (D33): la vigencia y el aviso previo, el historial, los mínimos de letras y de cada tipo de carácter, la vigencia de los enlaces, los intentos antes del bloqueo, los límites por minuto y la duración de la sesión. Cada parámetro tiene un mínimo que impide configurar una política más débil que la descrita aquí, y un máximo. El cambio rige de inmediato, la aplicación actualiza sus textos y reglas con los valores nuevos, y queda en la bitácora con los valores anteriores y los nuevos.
 
@@ -335,11 +364,54 @@ Para las cuentas de administrador de seguridad no se generan enlaces. Si una pie
 >
 > **Captura 9.3.8** — Pantalla "Parámetros de seguridad" con un valor fuera de rango rechazado, y el evento "Parámetros de seguridad modificados" en la bitácora con los valores anteriores y los nuevos.
 
+### 9.4 Usuario con rol de OSI
+
+El **Oficial de Seguridad de la Información (OSI)** es, en LabLend, la cuenta con el rol **AdministradorSeguridad**. Es el único rol que administra usuarios y roles, y no tiene ningún permiso sobre el inventario ni los préstamos (D18).
+
+**La cuenta inicial.** La primera cuenta OSI no se crea desde la aplicación, porque todavía no hay nadie que pueda crearla. Se crea en el servidor con el comando `create_initial_admin`, que:
+
+- se niega a ejecutarse si ya existe un administrador de seguridad (D3);
+- genera el código de usuario con el prefijo `adm.`, por ejemplo `adm.ahinojosa` (D11);
+- genera una contraseña aleatoria de 24 caracteres que cumple la política y la muestra **una sola vez**. Esa contraseña se guarda de inmediato en el gestor de contraseñas del equipo; no se escribe en ningún archivo, correo ni chat.
+
+Desde esa cuenta se crean las demás, también otras cuentas OSI si hace falta: el rol de seguridad solo se puede dar al crear la cuenta, nunca a una cuenta existente (D18).
+
+**Inicio de sesión.** El OSI entra como cualquier usuario: con su código `adm.` y su contraseña, en la misma pantalla de inicio de sesión. Le rigen las mismas reglas que a los demás: bloqueo al tercer intento fallido, vencimiento de la contraseña y duración de la sesión.
+
+**Qué puede hacer.** Tiene siempre los 9 permisos del área de seguridad, y la aplicación le muestra solo esas opciones en el menú:
+
+| Opción del menú | Permisos | Qué hace |
+| --- | --- | --- |
+| Usuarios | ver_usuarios, crear_usuarios, modificar_usuarios, asignar_roles, generar_enlaces | Altas, bajas y modificaciones de cuentas, asignación de roles y enlaces de activación y de restablecimiento (9.1, 9.3) |
+| Roles | ver_roles, gestionar_roles | Roles, sus permisos y la matriz de accesos (9.2) |
+| Bitácora de seguridad | ver_bitacoras | Eventos de seguridad, incluidos los inicios y cierres de sesión (sección 14) |
+| Parámetros | configurar_parametros | Valores de la política de contraseñas, del bloqueo y de las sesiones (9.3) |
+
+**Cómo se protege esta cuenta.**
+
+- **Rol protegido.** El rol AdministradorSeguridad no se puede modificar ni eliminar, y siempre conserva todos los permisos de seguridad (D27).
+- **Nadie la modifica desde afuera.** Ni siquiera otro OSI: cada uno cambia solo sus propios datos, desde su perfil (D27).
+- **Nunca queda el sistema sin OSI.** No se puede desactivar al último administrador de seguridad activo.
+- **No se le generan enlaces.** Si un OSI queda bloqueado, se desbloquea en el servidor con `unlock_account`, sin cambiar su contraseña; si además la olvidó, se repone con `changepassword`, que aplica la misma política. Así, una cuenta OSI no se puede tomar con un enlace enviado a su correo.
+- **Sus acciones quedan registradas.** Todo lo que hace queda en la bitácora de seguridad (sección 14), y como no puede modificarla, tampoco puede borrar su rastro.
+
+> **Captura 9.4.1** — Inicio de sesión con la cuenta OSI (`adm.…`) en el sistema publicado.
+>
+> **Captura 9.4.2** — Menú de la cuenta OSI, con las opciones Usuarios, Roles, Bitácora de seguridad y Parámetros, y sin opciones del inventario.
+>
+> **Captura 9.4.3** — Entrada de la cuenta OSI en el gestor de contraseñas del equipo, con la contraseña oculta.
+>
+> **Captura 9.4.4** — Rol AdministradorSeguridad en la pantalla "Roles", mostrado como protegido y de solo lectura.
+
 ## 10. Principios de diseño seguro y reglas de oro de OWASP
 
 Las deficiencias de la sección 8 no se corrigieron una por una de forma aislada: cada corrección aplica un principio de diseño seguro. Esta sección agrupa el trabajo por principio y señala en qué deficiencias se demuestra.
 
 Una misma corrección puede sostener más de un principio, y aquí se la cita en todos los que refuerza. La columna "Se demuestra en" de las tablas de la sección 8 indica, en cambio, dónde se demuestra **principalmente** cada deficiencia, para que cada una tenga un lugar único de referencia.
+
+Los siete principios que pide el enunciado están en 10.1 a 10.5, 10.9 y 10.10. Las reglas de oro de OWASP, que completan esos principios, están en 10.6 a 10.8: defensa en profundidad, fallar de forma segura y minimizar la superficie de ataque. Cada principio se desarrolla con más detalle, con el código que lo implementa, en [principios-diseno-seguro.md](principios-diseno-seguro.md).
+
+La bitácora de aplicación (D34) también aplica la segregación de roles: la lee el administrador de laboratorio, no el OSI. Además aplica la defensa en profundidad: cada operación del laboratorio deja rastro aunque las demás barreras fallen.
 
 ### 10.1 Mínimo privilegio
 
@@ -381,268 +453,337 @@ No se comparten credenciales ni cuentas. Las migraciones creaban un superusuario
 
 La interfaz no promete lo que el sistema no hace. El menú se arma con los permisos reales, así que no aparecen opciones que el servidor vaya a rechazar (D17); se quitó el botón de Google, que sugería un segundo método de ingreso inexistente (D31); y el botón "Recuperar contraseña", que antes no hacía nada, hoy corresponde a un procedimiento real con enlace de un solo uso (D24).
 
-### 10.11 Correspondencia con el OWASP Top 10
+## 11. Aplicación de seguridad de OWASP: evaluación del Top 10
 
-Cada deficiencia de la sección 8 está clasificada con una categoría del [OWASP Top 10:2025](https://top10.owasp.org/2025), detalladas en [owasp-top10.md](owasp-top10.md).
+### 11.1 Evaluación
 
-| Código | Nombre | Deficiencias |
-| --- | --- | --- |
-| A01 | Control de acceso roto | D6, D13, D15, D16, D17, D18, D19, D27 |
-| A02 | Configuración de seguridad incorrecta | D2, D5, D7, D9 |
-| A03 | Fallas en la cadena de suministro de software | D10 |
-| A04 | Fallas criptográficas | D1, D8, D25 |
-| A05 | Inyección | Ninguna: todas las consultas pasan por el ORM de Django |
-| A06 | Diseño inseguro | D26, D31 |
-| A07 | Fallas de autenticación | D3, D4, D12, D14, D20, D21, D22, D23, D24, D30 |
-| A08 | Fallas de integridad del software o de los datos | Ninguna |
-| A09 | Fallas en el registro y las alertas de seguridad | D28, D34 |
-| A10 | Manejo incorrecto de condiciones excepcionales | D29 |
+Se revisaron el código del servidor, el de la aplicación y la configuración del despliegue frente a cada categoría del [OWASP Top 10:2025](https://top10.owasp.org/2025). La tabla indica si el sistema original tenía vulnerabilidades de cada categoría, cuáles eran y en qué sección se tratan. La descripción de cada categoría, en español y en inglés, está en [owasp-top10.md](owasp-top10.md), y el detalle de cada corrección, con el archivo y la línea donde se hizo, en [owasp-correcciones.md](owasp-correcciones.md).
+
+| Código | Categoría | ¿La tenía el sistema? | Deficiencias | Dónde se trata |
+| --- | --- | --- | --- | --- |
+| A01 | Control de acceso roto | Sí | D6, D13, D15, D16, D17, D18, D19, D27 | 9.1 y 9.2 |
+| A02 | Configuración de seguridad incorrecta | Sí | D2, D5, D7, D9, D35 | **11.3** y 13 (D35) |
+| A03 | Fallas en la cadena de suministro de software | Sí | D10, D36 | **11.4** y 13 (D36) |
+| A04 | Fallas criptográficas | Sí | D1, D8, D25 | **11.2** (D1, D8) y 9.3 (D25) |
+| A05 | Inyección | No | — | Esta sección |
+| A06 | Diseño inseguro | Sí | D26, D31 | 9.3 y 10.10 |
+| A07 | Fallas de autenticación | Sí | D3, D4, D12, D14, D20, D21, D22, D23, D24, D30, D32, D33 | 9.1, 9.3 y 9.4 |
+| A08 | Fallas de integridad del software o de los datos | No | — | Esta sección |
+| A09 | Fallas en el registro y las alertas de seguridad | Sí | D28, D34 | 14 |
+| A10 | Manejo incorrecto de condiciones excepcionales | Sí | D29 | **11.5** |
 
 D11, el código de usuario, no tiene categoría OWASP: es un requisito del curso.
 
-Las dos categorías sin deficiencias lo están por motivos distintos. **A05, inyección:** el sistema no construye SQL a mano, todas las consultas pasan por el ORM de Django, que trata los datos del usuario como parámetros y no como parte de la consulta. **A08, integridad:** el sistema no acepta código ni actualizaciones de terceros en tiempo de ejecución.
+**Categorías sin vulnerabilidades.**
 
-> **Captura 10.1** — Respuesta del servidor con `DEBUG` apagado ante un error, sin traza ni configuración.
+- **A05, inyección:** el sistema no construye SQL a mano. Todas las consultas, también las de los filtros de búsqueda, pasan por el ORM de Django, que envía los datos del usuario como parámetros y no como parte de la consulta.
+- **A08, integridad:** el sistema no descarga ni ejecuta código, complementos ni actualizaciones de terceros mientras funciona.
+
+**Correcciones de esta sección.** El enunciado pide corregir al menos dos vulnerabilidades del Top 10 que no estén relacionadas con los demás puntos del proyecto. Por eso esta sección no repite las de control de acceso (A01) ni las de autenticación (A07), que se demuestran en la sección 9, ni las de registro (A09), que se demuestran en la 14. Se presentan cuatro categorías que no dependen de usuarios, roles, contraseñas ni bitácoras: A04, A02, A03 y A10.
+
+### 11.2 A04 — Fallas criptográficas (D1 y D8)
+
+**D1. Clave secreta publicada.**
+
+- **Vulnerabilidad:** la `SECRET_KEY` de Django, con la que se firman las sesiones y los tokens CSRF, estaba escrita en `settings.py` y publicada en GitHub.
+- **Riesgo:** quien la conociera podía falsificar cookies firmadas.
+- **Corrección:** la clave se lee de la variable de entorno `DJANGO_SECRET_KEY`, sin valor por omisión, así que el servidor **no arranca** sin ella. Cada instalación genera la suya, y la de producción es distinta de la de desarrollo.
+
+**D8. Tráfico en claro.**
+
+- **Vulnerabilidad:** el sistema funcionaba por HTTP con `runserver`, el servidor de desarrollo de Django.
+- **Riesgo:** las contraseñas y la cookie de sesión viajaban sin cifrar, y cualquiera en la misma red podía leerlas.
+- **Corrección:** el sistema publicado se sirve por HTTPS. HTTP redirige a HTTPS, y la cabecera `Strict-Transport-Security` (HSTS) de un año obliga al navegador a usar siempre HTTPS. La API corre con Gunicorn, un servidor de producción.
+
+> **Captura 11.2.1** — `settings.py` antes (con la clave escrita, en el historial de GitHub) y después (leyendo `DJANGO_SECRET_KEY`), y el servidor negándose a arrancar sin la variable.
 >
-> **Captura 10.2** — Cabecera `Strict-Transport-Security` y redirección de HTTP a HTTPS en el sistema publicado. Se obtienen con:
+> **Captura 11.2.2** — Cabecera `Strict-Transport-Security` y redirección de HTTP a HTTPS en el sistema publicado. Se obtienen con:
 >
 > ```
 > curl -s -D - -o /dev/null https://lablend.dontrisk.org/ | grep -i strict
 > curl -s -o /dev/null -w "%{http_code} -> %{redirect_url}\n" http://lablend.dontrisk.org/
 > ```
+
+### 11.3 A02 — Configuración de seguridad incorrecta (D2, D5, D7 y D9)
+
+- **D5, `DEBUG` activo.** Ante cualquier error, el servidor mostraba el código, la configuración y las rutas. Ahora `DEBUG` está apagado salvo que se pida explícitamente con `DJANGO_DEBUG`, y sin `DEBUG` el servidor no arranca si faltan los dominios permitidos o los orígenes de CORS.
+- **D9, panel `/admin/` abierto.** Permitía gestionar usuarios fuera de la aplicación, sin sus permisos ni sus bitácoras. Se quitaron la ruta y la aplicación `django.contrib.admin` en todos los entornos, y `/admin/` responde 404.
+- **D7, cookie de sesión legible desde JavaScript.** Un XSS podía robar la sesión. La cookie es ahora `HttpOnly`, `Secure` y `SameSite=Lax`, porque la aplicación y la API se sirven desde el mismo dominio.
+- **D2, credenciales en el código.** Las credenciales de la base de datos y del correo se leen del archivo `.env`, que está fuera del repositorio.
+
+> **Captura 11.3.1** — Respuesta del servidor con `DEBUG` apagado ante un error, sin traza ni configuración.
 >
-> **Captura 10.3** — Cookie de sesión en las herramientas del navegador, mostrando las marcas `HttpOnly`, `Secure` y `SameSite=Lax`.
+> **Captura 11.3.2** — `/admin/` respondiendo 404 en el sistema publicado.
 >
-> **Captura 10.4** — `/admin/` respondiendo 404 en el sistema publicado.
+> **Captura 11.3.3** — Cookie de sesión en las herramientas del navegador, mostrando las marcas `HttpOnly`, `Secure` y `SameSite=Lax`.
 >
-> **Captura 10.5** — Resultado de `python manage.py check --deploy`, con la única advertencia restante (`SECURE_HSTS_PRELOAD`) y su justificación: anunciar `preload` solo sirve si el dominio se inscribe en la lista de los navegadores, y salir de esa lista lleva meses.
+> **Captura 11.3.4** — Resultado de `python manage.py check --deploy`, con la única advertencia restante (`SECURE_HSTS_PRELOAD`) y su justificación: anunciar `preload` solo sirve si el dominio se inscribe en la lista de los navegadores, y salir de esa lista lleva meses.
 
-## 11. Evaluación del OWASP Top 10 y vulnerabilidades corregidas
+### 11.4 A03 — Fallas en la cadena de suministro de software (D10)
 
-La clasificación completa de las 34 deficiencias por categoría está en
-[owasp-top10.md](owasp-top10.md), y la ubicación en el código de cada corrección en
-[owasp-correcciones.md](owasp-correcciones.md).
+- **Vulnerabilidad:** el sistema usaba Django 3.2 y Pillow 8.2, que ya no reciben parches de seguridad; Django 3.2 perdió soporte en abril de 2024.
+- **Riesgo:** cualquier vulnerabilidad publicada después en esas versiones quedaba abierta para siempre.
+- **Corrección:** se actualizó a Django 5.2 LTS con Python 3.12 y PostgreSQL 17, y a versiones con soporte de las demás librerías. Los rangos de `requirements.txt` admiten parches, pero no saltos de versión mayor que puedan romper el sistema.
 
-### 11.1 Qué categorías afectan al sistema
+> **Captura 11.4.1** — `requirements.txt` antes y después de la actualización.
 
-| Código | Categoría | ¿Presente antes de la reingeniería? |
+### 11.5 A10 — Manejo incorrecto de condiciones excepcionales (D29)
+
+- **Vulnerabilidad:** un préstamo con la fecha de devolución anterior a la de préstamo provocaba un error 500, y con `DEBUG` activo mostraba la traza completa.
+- **Riesgo:** la traza revelaba detalles internos del sistema. Además, un error a mitad del préstamo podía dejar el stock descontado sin que el préstamo existiera.
+- **Corrección:** las validaciones se convierten en respuestas 400 con un mensaje claro. El préstamo se crea dentro de una transacción, así que, si algo falla, se revierte entero, también su efecto en el stock. Los errores inesperados se registran en el servidor y el usuario recibe un mensaje genérico, sin detalles internos.
+
+> **Captura 11.5.1** — Préstamo con una fecha de devolución inválida: la aplicación muestra el mensaje del servidor (respuesta 400), sin error 500 ni traza.
+
+
+## 12. Escaneo de vulnerabilidades
+
+### 12.1 Herramientas y procedimiento
+
+Se usaron tres herramientas, cada una en su imagen de Docker, para no instalar nada en el equipo:
+
+| Herramienta | Versión | Qué revisa |
 | --- | --- | --- |
-| A01 | Control de acceso roto | Sí (D6, D13, D15–D19, D27) |
-| A02 | Configuración de seguridad incorrecta | Sí (D2, D5, D7, D9, **D35**) |
-| A03 | Fallas en la cadena de suministro | Sí (D10, **D36**) |
-| A04 | Fallas criptográficas | Sí (D1, D8, D25) |
-| A05 | Inyección | No encontrada: el acceso a datos usa el ORM de Django con consultas parametrizadas |
-| A06 | Diseño inseguro | Sí (D26, D31) |
-| A07 | Fallas de autenticación | Sí (D3, D4, D12, D14, D20–D24, D30) |
-| A08 | Fallas de integridad del software o de los datos | No encontrada |
-| A09 | Fallas en el registro y las alertas | Sí (D28, D34) |
-| A10 | Manejo incorrecto de condiciones excepcionales | Sí (D29) |
+| **OWASP ZAP** (Zed Attack Proxy) | 2.17.1 | Escáner general de aplicaciones web. Se usó en dos modos: `zap-baseline.py` (rastreo y análisis pasivo de la aplicación web) y `zap-api-scan.py` (ataque activo de cada ruta de la API: inyección SQL, XSS, inyección de comandos, recorrido de rutas, entre otras 119 reglas) |
+| **Nikto** | 2.6.1 | Configuración del servidor web: cabeceras, versión, archivos y carpetas expuestos, métodos HTTP |
+| **SQLmap** | 1.10.11 | Inyección SQL, en profundidad, sobre los parámetros que llegan a la base de datos |
 
-### 11.2 Las vulnerabilidades corregidas para este punto
+**Qué se escaneó.** El sistema publicado, https://lablend.dontrisk.org, el 4 de diciembre de 2026, con la versión desplegada en ese momento. Este es el escaneo **inicial**: todavía no incluye los controles de la sección 13.
 
-El enunciado pide corregir al menos dos vulnerabilidades del Top 10 **que no estén
-relacionadas con los demás puntos del proyecto**. Las tres siguientes cumplen esa
-condición: ninguna tiene que ver con la gestión de usuarios (9.1), de roles (9.2),
-de contraseñas (9.3) ni con las bitácoras (14). Las tres las **detectó la
-herramienta de escaneo**, no una revisión manual, y las tres están verificadas por
-el escaneo posterior de la sección 13.
+La aplicación Flutter se dibuja en un lienzo y no tiene enlaces HTML que un rastreador pueda seguir. Por eso ZAP lee además la especificación OpenAPI que publica el propio sistema en `/api/schema/`, para conocer todas las rutas de la API.
 
-| | Vulnerabilidad | Categoría | Riesgo (ZAP) | Corrección |
-| --- | --- | --- | --- | --- |
-| **D35** | Sin cabecera `Content-Security-Policy`: el navegador aceptaba scripts, estilos y conexiones de cualquier origen, de modo que una inyección de HTML se habría ejecutado sin obstáculo | A02 | **Medio** | CSP estricta en `hosting/nginx.conf`, con `default-src 'self'`. Los dos scripts en línea que genera Flutter se autorizan **por su hash SHA-256**, no con `'unsafe-inline'` |
-| **D35b** | Sin protección contra *clickjacking*: la aplicación podía incrustarse en un `<iframe>` de otro sitio y superponerle una interfaz falsa para capturar clics sobre acciones reales | A02 | **Medio** | `frame-ancestors 'none'` en la CSP y `X-Frame-Options: DENY` para navegadores que no la interpretan |
-| **D36** | CanvasKit, el motor de render de Flutter (unos 37 MB de WebAssembly), se descargaba en cada visita desde `https://www.gstatic.com`. Un tercero ejecutaba código en el origen de la aplicación, y una interrupción o un compromiso de ese CDN afectaba al sistema | A03 | — (hallazgo de revisión) | Se compila con `flutter build web --no-web-resources-cdn`: CanvasKit se sirve desde el propio dominio. La aplicación dejó de depender de terceros |
+En producción, SQLmap se usó solo sobre el **catálogo público** (`/item/list/items/`, parámetros `name`, `marca` y `categories`), con nivel 3 y riesgo 1. El inicio de sesión no se probó ahí, porque el límite real de 3 intentos por minuto (D12, D33) responde 429 a la cuarta prueba. Tampoco las rutas con sesión, para no crear cuentas de prueba en el sistema en uso.
 
-La corrección de D36 es la que permitió que la CSP de D35 sea estricta: mientras el
-motor venía de `gstatic.com`, la política tenía que autorizar un origen externo.
-
-> **Captura 11.1** — Cabeceras de respuesta del sistema publicado mostrando `Content-Security-Policy` y `X-Frame-Options`. Se obtiene con:
->
-> ```
-> curl -sI https://lablend.dontrisk.org/ | grep -iE 'content-security|x-frame'
-> ```
-
-## 12. Escaneo de vulnerabilidades con OWASP ZAP
-
-La herramienta es **OWASP ZAP** (Zed Attack Proxy), ejecutada en su imagen oficial
-de contenedor contra el sistema publicado.
+**Comandos**, desde la raíz del repositorio:
 
 ```
-docker run --rm -v $(pwd)/docs/evidencia/zap:/zap/wrk:rw \
-  ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
-  -t https://lablend.dontrisk.org -r zap-antes.html -J zap-antes.json
+docker run --rm -v "<reportes>:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://lablend.dontrisk.org -I -r zap-antes-web.html
+docker run --rm -v "<reportes>:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable zap-api-scan.py -t https://lablend.dontrisk.org/api/schema/ -f openapi -I -r zap-antes-api.html
+docker run --rm -v "<reportes>:/out" nikto -h https://lablend.dontrisk.org -Format htm -o /out/nikto-antes.html
+docker run --rm sqlmap -u "https://lablend.dontrisk.org/item/list/items/?name=oscilo&marca=1&categories=1" -p "name,marca,categories" --level=3 --risk=1 --batch
 ```
 
-Se usó el modo **baseline** (análisis pasivo). Es una decisión deliberada: un
-escaneo activo envía formularios y prueba credenciales, de modo que habría
-disparado el bloqueo de cuentas por intentos fallidos (D23) y llenado la bitácora
-de seguridad con cientos de eventos artificiales justo antes de tomar las
-evidencias. El análisis pasivo evalúa las respuestas reales del servidor sin
-alterar su estado.
+La imagen de Nikto se construye desde su repositorio oficial (`docker build -t nikto https://github.com/sullo/nikto.git`), y la de SQLmap con el paquete oficial de PyPI (`pip install sqlmap`).
 
-**Resultado del primer escaneo:** 13 alertas, 41 instancias, 57 comprobaciones
-superadas, **0 de riesgo alto**, **2 de riesgo medio**.
+Todos los reportes están en [docs/escaneos/](escaneos/).
 
-| Riesgo | Alerta | Instancias |
-| --- | --- | --- |
-| **Medio** | Content Security Policy (CSP) Header Not Set | 3 |
-| **Medio** | Missing Anti-clickjacking Header | 2 |
-| Bajo | Cross-Origin-Embedder-Policy Header Missing or Invalid | 2 |
-| Bajo | Cross-Origin-Opener-Policy Header Missing or Invalid | 2 |
-| Bajo | Cross-Origin-Resource-Policy Header Missing or Invalid | 5 |
-| Bajo | In Page Banner Information Leak (versión de nginx) | 1 |
-| Bajo | Permissions Policy Header Not Set | 4 |
-| Bajo | X-Content-Type-Options Header Missing | 5 |
-| Informativo | Suspicious Comments, Modern Web Application, Cache-control, Retrieved from Cache, Storable and Cacheable Content | 17 |
+### 12.2 Resultados del escaneo inicial
 
-El reporte completo es la evidencia pedida: [`docs/evidencia/zap/zap-antes.html`](evidencia/zap/zap-antes.html)
-(y `zap-antes.json` para el detalle por instancia).
+**OWASP ZAP.** Reportes: [zap-antes-web.html](escaneos/zap-antes-web.html) y [zap-antes-api.html](escaneos/zap-antes-api.html).
 
-> **Captura 12.1** — Resumen del reporte `zap-antes.html` abierto en el navegador, mostrando el recuento de alertas por riesgo.
-
-## 13. Controles aplicados y verificación con un segundo escaneo
-
-El enunciado pide corregir lo crítico, alto y medio. No hubo hallazgos críticos ni
-altos. Se corrigieron **los dos de riesgo medio y además todos los de riesgo bajo**,
-todos en `hosting/nginx.conf`:
-
-| Alerta | Control aplicado |
+| Riesgo | Tipos de alerta |
 | --- | --- |
-| CSP ausente | `Content-Security-Policy` estricta, con los scripts en línea autorizados por hash |
-| Clickjacking | `frame-ancestors 'none'` + `X-Frame-Options: DENY` |
-| COEP / COOP / CORP | `Cross-Origin-Embedder-Policy: credentialless`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin` |
-| Versión de nginx expuesta | `server_tokens off` |
-| Permissions Policy | Se apagan cámara, micrófono, geolocalización, pagos y USB, que el sistema no usa |
-| X-Content-Type-Options | `nosniff` |
+| Alto | 0 |
+| Medio | 2 |
+| Bajo | 7 |
+| Informativo | 8 |
 
-**Resultado del segundo escaneo** (`zap-despues.html`, mismo comando y mismo
-objetivo): **9 alertas y 26 instancias**, frente a 13 y 41. Las comprobaciones
-superadas subieron de 57 a 59.
-
-| Riesgo | Alerta | Antes | Después |
+| Alerta (código ZAP) | Riesgo | Dónde aparece | CWE |
 | --- | --- | --- | --- |
-| Medio | CSP Header Not Set | 3 | **0** |
-| Medio | Missing Anti-clickjacking Header | 2 | **0** |
-| Bajo | Cross-Origin-Embedder-Policy | 2 | **0** |
-| Bajo | Cross-Origin-Opener-Policy | 2 | **0** |
-| Bajo | In Page Banner Information Leak | 1 | **0** |
-| Bajo | X-Content-Type-Options | 5 | 3 (caché) |
-| Bajo | Permissions Policy | 4 | 1 (caché) |
-| Bajo | Cross-Origin-Resource-Policy | 5 | 3 (caché) |
-| Medio | CSP: style-src unsafe-inline | 0 | 3 (ver abajo) |
+| Content Security Policy (CSP) Header Not Set (10038) | Medio | La aplicación web (`/`) | 693 |
+| Missing Anti-clickjacking Header (10020) | Medio | La aplicación web (`/`) | 1021 |
+| Cross-Origin-Embedder-Policy Header Missing (90004) | Bajo | La aplicación web | 693 |
+| Cross-Origin-Opener-Policy Header Missing (90004) | Bajo | La aplicación web | 693 |
+| Cross-Origin-Resource-Policy Header Missing (90004) | Bajo | La aplicación web y las rutas públicas de la API | 693 |
+| Permissions Policy Header Not Set (10063) | Bajo | La aplicación web | 693 |
+| X-Content-Type-Options Header Missing (10021) | Bajo | Los archivos de la aplicación web | 693 |
+| In Page Banner Information Leak (10009) | Bajo | La página de error 404 de nginx (`/sitemap.xml`) muestra `nginx/1.29.8` | 497 |
+| Unexpected Content-Type was returned (100001) | Bajo | Rutas inexistentes de la API, que responden 404 en HTML | — |
 
-### 13.1 Las tres instancias que quedan en "caché"
+Las informativas no son vulnerabilidades, sino observaciones:
 
-Las instancias restantes de `X-Content-Type-Options`, `Permissions-Policy` y
-`Cross-Origin-Resource-Policy` corresponden a tres archivos estáticos
-(`flutter.js`, `favicon.png`, `Icon-192.png`) que **Cloudflare entregó desde su
-caché**, con las cabeceras que tenían antes del cambio:
+- comentarios en el HTML (10027);
+- aplicación web moderna (10109);
+- directivas de caché a revisar (10015);
+- contenido que se puede y que no se puede guardar en caché (10049);
+- respuestas 4xx a las peticiones de ataque (100000);
+- formulario de autenticación detectado (10111);
+- correo en la consulta de los filtros de búsqueda (10024).
 
-```
-$ curl -sI https://lablend.dontrisk.org/flutter.js | grep -i cf-cache
-cf-cache-status: HIT
-age: 2537
-```
+El escaneo activo de la API no encontró inyección SQL, XSS, inyección de comandos ni recorrido de rutas: pasaron 119 reglas.
 
-Pedidos directamente al servidor, los mismos archivos ya traen las tres cabeceras:
+**Cloudflare oculta el servidor real.** El dominio está detrás de Cloudflare, que reemplaza la cabecera `Server` por `cloudflare`. Por eso ZAP no vio la versión de nginx en las cabeceras. Sí la encontró en el cuerpo de una página de error, como muestra la tabla.
 
-```
-$ curl -sI http://127.0.0.1:15185/flutter.js | grep -i cross-origin-resource
-Cross-Origin-Resource-Policy: same-origin
-```
+**SQLmap.** Registro: [sqlmap-antes-catalogo.txt](escaneos/sqlmap-antes-catalogo.txt). Ningún parámetro del catálogo (`name`, `marca`, `categories`) es inyectable, tras 59 técnicas de inyección. Las 640 respuestas 400 del registro son de la propia aplicación, que rechaza valores de filtro inválidos (por ejemplo, una marca que no existe), no de Cloudflare.
 
-No es un defecto de configuración sino la caché del proxy, y desaparece al
-purgarla o al vencer su tiempo de vida.
+**Nikto, bloqueado por Cloudflare.** Reporte: [nikto-antes-bloqueado.html](escaneos/nikto-antes-bloqueado.html). Nikto alcanzó a identificar:
 
-### 13.2 Un riesgo aceptado y documentado
+- que el sitio está detrás de Cloudflare;
+- el certificado TLS de Let's Encrypt, comodín para `*.dontrisk.org`;
+- el anuncio de HTTP/3.
 
-El segundo escaneo reporta una alerta media **nueva**, introducida por la propia
-corrección: `CSP: style-src unsafe-inline`.
+Al 3 % de sus pruebas, Cloudflare empezó a rechazar sus conexiones TLS, y Nikto se detuvo tras 20 errores. Lo mismo pasó en un segundo intento a una petición por segundo: Cloudflare reconoce la huella TLS de la herramienta, no la velocidad. El bloqueo es en sí un resultado: hay una capa de defensa delante del servidor que frena los escáneres automáticos. Para completar el escaneo habría que autorizar la herramienta del lado de Cloudflare.
 
-Flutter inyecta hojas de estilo en tiempo de ejecución y no ofrece forma de
-firmarlas ni de ponerles un *nonce*, así que `style-src` admite `'unsafe-inline'`.
-Es un riesgo real pero acotado: permite estilos en línea, **no** la ejecución de
-scripts, que es el vector de XSS. `script-src` no usa `'unsafe-inline'`: autoriza
-exactamente dos hashes.
-
-Se deja documentado en lugar de maquillarlo. Existe una forma de que la
-herramienta no lo reporte —declarar `style-src-elem` en lugar de `style-src`—,
-pero eso oculta el hallazgo sin reducir el riesgo, y la evaluación de seguridad no
-consiste en complacer a la herramienta.
-
-> **Captura 13.1** — Resumen del reporte `zap-despues.html`, mostrando que las dos alertas de riesgo medio originales ya no aparecen.
+> **Captura 12.1** — Ejecución del escaneo de ZAP contra el sistema publicado, con el resumen `FAIL-NEW`/`WARN-NEW`/`PASS`.
 >
-> **Captura 13.2** — Comparación lado a lado de los dos reportes.
+> **Captura 12.2** — Resumen del reporte inicial de ZAP ([zap-antes-web.html](escaneos/zap-antes-web.html)), con el número de alertas por nivel de riesgo.
+>
+> **Captura 12.3** — Final de la salida de SQLmap sobre el catálogo: "all tested parameters do not appear to be injectable".
+>
+> **Captura 12.4** — Salida de Nikto con el bloqueo de Cloudflare ("ssl connect failed").
+
+## 13. Controles aplicados y verificación
+
+### 13.1 Controles aplicados
+
+Cada alerta media se corrige con un control en la configuración, y las bajas también, salvo una que se acepta con su justificación. Estos controles son las deficiencias D35 (cabeceras de seguridad) y D36 (CanvasKit servido desde el propio sitio) de la sección 8.1. Los controles de cabeceras están en `hosting/nginx.conf`, la puerta de entrada de todas las respuestas, así que protegen tanto la aplicación web como la API.
+
+**Una primera versión de los controles.** El 1 de diciembre se desplegó y escaneó una primera versión de estas cabeceras, que autorizaba los scripts en línea por su hash y permitía cualquier estilo en línea (`'unsafe-inline'`). Sus reportes están en [docs/evidencia/zap/](evidencia/zap/). Ese escaneo "después" eliminó las dos alertas medias, pero mostró una nueva: `CSP: style-src unsafe-inline` (riesgo medio). Además, los hashes cambiaban con cada compilación de Flutter. La versión final que se describe aquí reemplaza ambas cosas: no hay scripts en línea, y los estilos se aceptan solo con un nonce. Antes del escaneo inicial de la sección 12 se retiró esa primera versión del servidor, para escanear el sistema sin controles.
+
+Antes de desplegarlos, los controles se probaron en una copia local del entorno publicado, con la misma configuración de nginx, Gunicorn y la aplicación compilada para producción. En esa prueba se verificó que la aplicación siguiera funcionando con todas las cabeceras activas:
+
+- la carga;
+- el inicio de sesión;
+- el registro de equipos y préstamos;
+- las bitácoras;
+- la escritura con tildes;
+- la documentación Swagger.
+
+La consola del navegador no mostró ninguna violación de la política.
+
+| Alerta | Riesgo | Control aplicado | Archivo |
+| --- | --- | --- | --- |
+| CSP no definida | Medio | Cabecera `Content-Security-Policy`. Solo permite scripts del propio sitio, sin scripts en línea ni `eval()`. Los estilos que inserta Flutter se aceptan solo si llevan un *nonce*, un valor aleatorio que nginx genera en cada carga, en lugar de permitir cualquier estilo en línea. Para lograrlo, la aplicación se compila con su motor (CanvasKit) incluido en lugar de cargarlo del CDN de Google (`--no-web-resources-cdn --csp`), e `index.html` dejó de tener scripts en línea | `hosting/nginx.conf`, `frontend/web/index.html`, `frontend/web/flutter_bootstrap.js` |
+| Falta protección contra clickjacking | Medio | `X-Frame-Options: DENY` y `frame-ancestors 'none'` en la CSP: ningún sitio puede mostrar LabLend dentro de un marco | `hosting/nginx.conf` |
+| Falta COEP, COOP y CORP | Bajo | `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Opener-Policy: same-origin` y `Cross-Origin-Resource-Policy: same-origin`: el sitio queda aislado de otras pestañas, y ningún otro sitio puede incrustar sus recursos | `hosting/nginx.conf` |
+| Falta Permissions-Policy | Bajo | Se bloquean cámara, micrófono, ubicación, pagos y USB, que la aplicación no usa | `hosting/nginx.conf` |
+| Falta X-Content-Type-Options | Bajo | `nosniff` en todas las respuestas | `hosting/nginx.conf` |
+| Versión de nginx en las páginas de error | Bajo | `server_tokens off`, y nginx actualizado de la rama 1.29, que ya no recibe parches, a la estable 1.30 | `hosting/nginx.conf`, `hosting/compose.yml` |
+| Content-Type inesperado | Bajo | **Riesgo aceptado**: son rutas inexistentes de la API, que Django responde con un 404 genérico en HTML, sin información interna | — |
+
+Además, se agregaron dos controles que surgieron al probar la copia local con el escaneo activo completo de ZAP (`zap-full-scan.py`):
+
+- **Carpetas con 404.** Una carpeta de la aplicación, como `/icons`, respondía distinto que una ruta inexistente, y eso revelaba la estructura del sitio. Ahora responde 404, como cualquier ruta inexistente (`try_files` en `hosting/nginx.conf`).
+- **`Referrer-Policy: same-origin`.** Las direcciones internas no se envían a otros sitios.
+
+### 13.2 Escaneo de verificación
+
+> **Pendiente:** cuando se despliegue la versión con los controles de 13.1, repetir los mismos escaneos contra https://lablend.dontrisk.org, guardar sus reportes como `zap-despues-web.html`, `zap-despues-api.html` y `sqlmap-despues-catalogo.txt`, y completar esta tabla.
+
+| Riesgo | Escaneo inicial | Escaneo final |
+| --- | --- | --- |
+| Alto | 0 | [pendiente] |
+| Medio | 2 | [pendiente] |
+| Bajo | 7 | [pendiente] |
+| Informativo | 8 | [pendiente] |
+
+**Riesgos aceptados:**
+
+- **Content-Type inesperado (bajo):** son respuestas 404 a rutas inventadas por el escáner, sin datos del sistema.
+- **Observaciones informativas:**
+  - El correo en la consulta de los filtros de búsqueda viaja cifrado por HTTPS, en rutas que exigen sesión y permiso.
+  - Las respuestas que se pueden guardar en caché son archivos públicos de la aplicación.
+  - Las respuestas 4xx son el sistema rechazando los ataques.
+
+> **Captura 13.1** — Resumen del reporte final de ZAP, sin alertas medias.
+>
+> **Captura 13.2** — Cabeceras de seguridad de la respuesta antes y después, con `curl -s -D - -o /dev/null https://lablend.dontrisk.org/`: antes, sin `Content-Security-Policy` ni `X-Frame-Options`; después, con todas las cabeceras.
 
 ## 14. Bitácoras (logs)
 
-El sistema mantiene las dos bitácoras que pide el enunciado, en dos tablas
-distintas y con dos pantallas distintas.
+LabLend tiene dos bitácoras, separadas porque las revisan personas distintas (segregación de roles, D18):
+
+- la **de aplicación** la revisa el administrador de laboratorio;
+- la **de usuario o seguridad** la revisa el administrador de seguridad (OSI).
 
 ### 14.1 Bitácora de aplicación (D34)
 
-Registra los eventos de las funcionalidades críticas del negocio: préstamos y
-catálogo. Modelo `ApplicationEvent` (`backend/app/core/models.py`), migración
-`0020_application_event`.
+Registra las funcionalidades críticas del laboratorio: los préstamos y los cambios del inventario.
 
-| Evento | Cuándo |
+| Evento | Cuándo se registra | Qué guarda además de quién, cuándo y desde qué IP |
+| --- | --- | --- |
+| Préstamo registrado | Al registrar un préstamo | Número del préstamo, de quién es, equipos y cantidades, fecha de devolución |
+| Préstamo devuelto | Al marcarlo como devuelto, quien sea que lo cierre | Lo mismo que al registrarlo |
+| Equipo creado | Al agregar un equipo al inventario | Sus datos: nombre, marca, categorías, número de serie, cantidad |
+| Equipo modificado | Al cambiar un equipo o su imagen | Solo los campos que cambiaron, con el valor anterior y el nuevo; por ejemplo, "cantidad: de 2 a 4" |
+| Equipo eliminado | Al eliminar un equipo sin préstamos en curso | Sus datos al momento de eliminarlo |
+| Marca creada, modificada o eliminada | Al gestionar las marcas | Su nombre, o el anterior y el nuevo |
+| Categoría creada, modificada o eliminada | Al gestionar las categorías | Su nombre y descripción, o los valores anteriores y los nuevos |
+
+**Cada operación y su evento se guardan juntos.** Se guardan en la misma transacción: si el evento no se puede guardar, la operación se deshace, así que no puede haber un préstamo sin su registro. Una operación rechazada, como un préstamo sin stock suficiente, no genera evento, porque no cambió nada.
+
+**Consulta.** Se consulta en la pantalla **"Bitácora de aplicación"**, con el permiso `ver_bitacora_aplicacion`, que tiene el rol AdministradorLaboratorio. La pantalla permite buscar por código de usuario o por nombre del equipo, marca o categoría, y filtrar por tipo de evento.
+
+### 14.2 Bitácora de usuario o seguridad (D28)
+
+Registra los eventos de las cuentas y de la seguridad. La tabla relaciona cada evento que pide el enunciado con su registro:
+
+| Evento que pide el enunciado | Eventos de LabLend |
 | --- | --- |
-| `prestamo_registrado`, `prestamo_devuelto` | Alta y devolución de un préstamo |
-| `equipo_creado`, `equipo_modificado`, `equipo_eliminado` | ABM de equipos |
-| `marca_creada`, `marca_modificada`, `marca_eliminada` | ABM de marcas |
-| `categoria_creada`, `categoria_modificada`, `categoria_eliminada` | ABM de categorías |
+| Login de usuarios | Inicio de sesión; cierre de sesión |
+| Intentos fallidos | Inicio de sesión fallido; inicio de sesión rechazado por el límite de intentos por minuto; contraseña actual incorrecta al cambiar la contraseña propia |
+| Bloqueo de contraseñas | Cuenta bloqueada por intentos fallidos, con el número de intentos |
+| Desbloqueo de contraseñas | Cuenta desbloqueada con un enlace |
+| Reinicio | Enlace de restablecimiento generado (con el resultado del envío al correo); contraseña restablecida con un enlace; inicio de sesión con la contraseña vencida. Al restablecer la contraseña se cierran todas las sesiones abiertas de la cuenta, y la persona debe iniciar sesión de nuevo |
 
-Cada fila guarda quién, qué, cuándo, desde qué dirección y el detalle del cambio.
+Además, la bitácora de seguridad registra:
 
-### 14.2 Bitácora de seguridad (D28)
+- la creación de cuentas y los cambios que les hace el administrador;
+- los cambios del propio perfil y de la propia contraseña;
+- los enlaces de activación generados y las cuentas activadas;
+- la creación, modificación y eliminación de roles;
+- los cambios de los parámetros de seguridad;
+- toda acción rechazada por falta de permisos.
 
-Registra los eventos de usuario y de seguridad: inicios de sesión correctos y
-fallidos, cierres de sesión, bloqueo y desbloqueo de cuentas, generación de
-enlaces, cambios de contraseña, altas y bajas de cuentas y de roles, y accesos
-rechazados. Modelo `SecurityEvent`, consultable desde la pantalla **Bitácora** con
-filtros por usuario, tipo y fecha.
+Se consulta en la pantalla **"Bitácora de seguridad"**, con el permiso `ver_bitacoras` del OSI, buscando por código de usuario y filtrando por tipo de evento. Las horas de inicio y cierre de cada sesión también quedan en la bitácora de sesiones (`/user/log/`).
 
-> **Captura 14.1** — Pantalla de la bitácora de aplicación con eventos de préstamos y de equipos.
+### 14.3 Protección de las bitácoras
+
+Las dos bitácoras comparten la misma base (`EventLog`, en `core/models.py`) y las mismas protecciones:
+
+- **Solo crecen.** Sus eventos no se pueden modificar ni eliminar, ni desde la API ni desde el código del servidor: el modelo rechaza cualquier intento, también las operaciones masivas. Quien actúa no puede borrar su rastro.
+- **No guardan secretos.** Nunca contienen contraseñas ni enlaces. De un inicio de sesión fallido con un código inexistente, solo se guarda el texto si tiene la forma de un código de usuario, por si alguien escribió su contraseña en ese campo.
+- **Se leen igual aunque los datos cambien.** Cada evento guarda el código de usuario y el nombre del registro afectado como texto. Así el evento sigue siendo legible aunque después se elimine el equipo o cambie la cuenta.
+- **Cada una tiene su lector.** El OSI no ve la bitácora de aplicación, y el administrador de laboratorio no ve la de seguridad.
+
+> **Captura 14.1** — Pantalla "Bitácora de aplicación" con préstamos registrados y devueltos, y un equipo modificado con su valor anterior y el nuevo.
 >
-> **PENDIENTE (equipo):** la tabla `ApplicationEvent` se creó el 30 de noviembre y
-> todavía está vacía. Antes de tomar esta captura hay que **usar la aplicación**:
-> registrar un préstamo, marcarlo como devuelto y crear, editar y eliminar un
-> equipo. Sin eso la captura sale en blanco.
+> **Captura 14.2** — Pantalla "Bitácora de seguridad" con un inicio de sesión fallido, el bloqueo de la cuenta y su desbloqueo con un enlace.
 >
-> **Captura 14.2** — Pantalla de la bitácora de seguridad, mostrando un inicio de sesión fallido, un bloqueo de cuenta y un desbloqueo.
->
-> **Captura 14.3** — Filtro de la bitácora de seguridad por usuario y por tipo de evento.
+> **Captura 14.3** — Filtro por tipo de evento en la bitácora de aplicación, por ejemplo "Préstamo registrado".
 
 ## 15. Enlaces
 
-**Código fuente (GitHub):** https://github.com/Andrewing1000/LabLend
+1. **Código fuente (GitHub):** https://github.com/Andrewing1000/LabLend (rama `seguridad`)
+2. **Sistema publicado (hosting):** https://lablend.dontrisk.org
+   - **Usuario OSI (administrador de seguridad):** `adm.ahinojosa`
+   - **Contraseña del usuario OSI:** [contraseña]
+   - **Usuario de consulta:** [código de usuario]
+   - **Contraseña del usuario de consulta:** [contraseña]
+3. **Video de la exposición:** [enlace al video]
 
-**Sistema publicado (hosting):** https://lablend.dontrisk.org
-
-**Video de la exposición:** [PENDIENTE (equipo): enlace al video de 15 minutos como máximo, con todos los integrantes exponiendo, cámara activa y el nombre y apellido visibles durante la grabación]
-
-**Usuario administrador de seguridad:** `adm.ahinojosa`
-
-**Contraseña del administrador de seguridad:** [PENDIENTE (equipo): escribir aquí la contraseña de consulta]
-
-**Documentos complementarios:** [politica-contrasenas.md](politica-contrasenas.md) · [principios-diseno-seguro.md](principios-diseno-seguro.md) · [owasp-top10.md](owasp-top10.md) · [owasp-correcciones.md](owasp-correcciones.md)
-
-**Evidencia del escaneo:** [`docs/evidencia/zap/`](evidencia/zap/)
+Documentos complementarios: [política de contraseñas](politica-contrasenas.md), [principios de diseño seguro](principios-diseno-seguro.md), [correcciones OWASP](owasp-correcciones.md) y los reportes de ZAP en [docs/zap/](escaneos/).
 
 ## 16. Bibliografía
 
-Biryukov, A., Dinu, D., Khovratovich, D., & Josefsson, S. (2021). *Argon2 memory-hard function for password hashing and proof-of-work applications* (RFC 9106). Internet Engineering Task Force. https://www.rfc-editor.org/rfc/rfc9106
+Biryukov, A., Dinu, D., Khovratovich, D., & Josefsson, S. (2021). *Argon2 memory-hard function for password hashing and proof-of-work applications* (RFC 9106). Internet Engineering Task Force. https://doi.org/10.17487/RFC9106
 
-Django Software Foundation. (2026). *Django documentation (5.2)*. https://docs.djangoproject.com/en/5.2/
+Damele Assumpção Guimarães, B., & Stampar, M. (s. f.). *sqlmap: Automatic SQL injection and database takeover tool*. https://sqlmap.org/
 
-Google. (2026). *Flutter documentation*. https://docs.flutter.dev/
+Django Software Foundation. (2025). *Django documentation* (versión 5.2). https://docs.djangoproject.com/en/5.2/
 
-Mozilla. (2026). *Content Security Policy (CSP)*. MDN Web Docs. https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
+Encode OSS. (2025). *Django REST framework*. https://www.django-rest-framework.org/
+
+Ferraiolo, D. F., & Kuhn, D. R. (1992). Role-based access controls. En *Proceedings of the 15th National Computer Security Conference* (pp. 554–563). National Institute of Standards and Technology.
+
+Google. (s. f.). *Flutter documentation*. https://docs.flutter.dev/
+
+Grassi, P. A., Fenton, J. L., Newton, E. M., Perlner, R. A., Regenscheid, A. R., Burr, W. E., Richer, J. P., Lefkovitz, N. B., Danker, J. M., Choong, Y.-Y., Greene, K. K., & Theofanos, M. F. (2017). *Digital identity guidelines: Authentication and lifecycle management* (NIST Special Publication 800-63B). National Institute of Standards and Technology. https://doi.org/10.6028/NIST.SP.800-63b
+
+Hodges, J., Jackson, C., & Barth, A. (2012). *HTTP Strict Transport Security (HSTS)* (RFC 6797). Internet Engineering Task Force. https://doi.org/10.17487/RFC6797
 
 OWASP Foundation. (2025). *OWASP Top 10:2025*. https://top10.owasp.org/2025
 
-OWASP Foundation. (2025). *Password storage cheat sheet*. OWASP Cheat Sheet Series. https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+OWASP Foundation. (s. f.-a). *Authentication cheat sheet*. OWASP Cheat Sheet Series. https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
 
-OWASP Foundation. (2025). *OWASP ZAP* (Versión estable) [Software]. https://www.zaproxy.org/
+OWASP Foundation. (s. f.-b). *Logging cheat sheet*. OWASP Cheat Sheet Series. https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
 
-Saltzer, J. H., & Schroeder, M. D. (1975). The protection of information in computer systems. *Proceedings of the IEEE, 63*(9), 1278–1308. https://doi.org/10.1109/PROC.1975.1093074
+OWASP Foundation. (s. f.-c). *Password storage cheat sheet*. OWASP Cheat Sheet Series. https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+
+PostgreSQL Global Development Group. (2024). *PostgreSQL 17 documentation*. https://www.postgresql.org/docs/17/
+
+Saltzer, J. H., & Schroeder, M. D. (1975). The protection of information in computer systems. *Proceedings of the IEEE, 63*(9), 1278–1308. https://doi.org/10.1109/PROC.1975.9939
+
+Sullo, C. (s. f.). *Nikto web server scanner*. GitHub. https://github.com/sullo/nikto
+
+ZAP. (s. f.). *ZAP Docker user guide*. https://www.zaproxy.org/docs/docker/

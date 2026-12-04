@@ -5,7 +5,7 @@ name: lablend-web
 
 services:
   web:
-    image: nginx:1.29-alpine
+    image: nginx:1.30-alpine
     ports:
       - "127.0.0.1:15185:80"
     volumes:

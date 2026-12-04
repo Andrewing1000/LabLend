@@ -199,6 +199,26 @@ En producción no se usa `backend/.env` de desarrollo: define estas variables de
 | `EMAIL_USE_TLS` | No se define (o `True`): la conexión al servidor de correo va cifrada | — (`True`, que es lo correcto) |
 | `DEFAULT_FROM_EMAIL` | El remitente de los correos, por ejemplo `LabLend <no-responder@lablend.example.edu>`. Su dominio debe estar autorizado en el servicio de correo (SPF y DKIM), o los correos llegarán como spam | El servidor no arranca |
 
+### Publicar
+
+En el servidor, `hosting/deploy.sh` hace todo el despliegue: trae los cambios de `origin/seguridad`, compila la aplicación web, levanta el entorno con `hosting/up.sh`, recarga nginx y recrea el backend.
+
+```bash
+./hosting/deploy.sh
+```
+
+El entorno publicado sirve la aplicación web y la API desde el mismo dominio, detrás de nginx (`hosting/nginx.conf`), que además envía las cabeceras de seguridad (D35): CSP, protección contra clickjacking y aislamiento de origen. La CSP solo permite scripts del propio sitio, así que la aplicación web se compila con su motor (CanvasKit) incluido (D36) y sin código generado en tiempo de ejecución. Si se publica a mano, sin `deploy.sh`:
+
+```bash
+cd frontend
+flutter build web --release --no-web-resources-cdn --csp --dart-define=SERVER_URL=https://lablend.dontrisk.org
+cd ..
+./hosting/up.sh --build
+docker compose -p lablend-web -f hosting/compose.yml exec web nginx -s reload
+```
+
+Si falta `--no-web-resources-cdn`, la aplicación intentaría cargar CanvasKit desde `www.gstatic.com`, la CSP lo bloquearía y la página quedaría en blanco; `up.sh` lo detecta y se detiene. nginx lee `hosting/nginx.conf` desde el disco y no lo vuelve a leer solo: después de cambiarlo hay que recargarlo (`deploy.sh` lo hace). Si la imagen de nginx cambió de versión (`hosting/compose.yml`), descárgala antes de levantar: `docker compose -p lablend-web -f hosting/compose.yml pull`.
+
 Antes de abrir el sistema a los usuarios, revisa la configuración con la lista de verificación de Django y corrige lo que reporte:
 
 ```bash
@@ -222,6 +242,8 @@ Después del primer despliegue, crea la cuenta inicial en el servidor con `pytho
 | `docker compose` se detiene con `Falta DB_PASS en backend/.env` (o `DB_NAME`, `DB_USER`) | La variable no está en `backend/.env` o está vacía | Complétala (paso 1) |
 | El backend se detiene al aplicar las migraciones con `password authentication failed for user "devuser"` | La base local se creó con otra contraseña (por ejemplo, `changeme`) | Cambia la contraseña en la base o empieza de cero (nota del paso 1) |
 | La aplicación muestra "Sin conexión" | El backend no está corriendo en el puerto 8000 | Levántalo (paso 1) y revisa http://localhost:8000/health_check |
+| En el sistema publicado la página queda en blanco y la consola del navegador muestra un error de `canvaskit` o de Content Security Policy | La aplicación web se compiló sin `--no-web-resources-cdn` o sin `--csp` | Vuelve a compilarla con el comando de la sección 5, o usa `hosting/deploy.sh`, que ya lo hace |
+| En el sistema publicado no aparecen las cabeceras de seguridad nuevas | nginx sigue con la configuración anterior: lee `hosting/nginx.conf` solo al arrancar o al recargarse | `docker compose -p lablend-web -f hosting/compose.yml exec web nginx -s reload`, o vuelve a correr `hosting/deploy.sh` |
 | La consola del navegador muestra un error CORS, o guardar un cambio responde 403 | La aplicación web corre en un puerto que no está en `CORS_ALLOWED_ORIGINS` ni en `CSRF_TRUSTED_ORIGINS` | Ejecútala con `--web-port 58315` |
 | El inicio de sesión responde 429 | Límite de 3 inicios de sesión por minuto por usuario; cada reinicio de la aplicación cuenta como uno | Espera un minuto; usa `r` en lugar de `R` mientras editas |
 | El backend termina con `Couldn't load 'Argon2PasswordHasher' algorithm library: No module named 'argon2'` | La imagen se construyó antes de que se agregara `argon2-cffi` a `requirements.txt` | Reconstruye la imagen: `docker compose -f backend/docker-compose.yml up --build` |

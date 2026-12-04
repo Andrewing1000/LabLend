@@ -129,10 +129,12 @@ lo que amarra la nota individual al rostro correcto.
    curl -sI https://lablend.dontrisk.org/ | grep -iE 'content-security|x-frame|strict-transport'
    ```
    **Qué decir:** *la política de seguridad de contenido solo permite el propio
-   origen, y los dos scripts en línea de Flutter están autorizados por su hash,
-   no con `unsafe-inline`.*
-3. **Los dos reportes de ZAP, lado a lado.** Señalar: *antes, 13 alertas y dos
-   de riesgo medio; después, 9 alertas y ninguna de las dos.*
+   origen. La página ya no tiene scripts en línea, y los estilos que inserta
+   Flutter solo se aceptan con un nonce, un valor aleatorio distinto en cada
+   carga, sin `unsafe-inline`.*
+3. **Los dos reportes de ZAP, lado a lado** (`docs/escaneos/`). Señalar: *antes,
+   dos alertas de riesgo medio; después, ninguna.* (Completar con los números
+   del escaneo "después", sección 13.2.)
 4. **Las dos bitácoras:** la de aplicación con los préstamos y equipos, y la de
    seguridad con el inicio de sesión fallido, el bloqueo y el desbloqueo que se
    acaban de provocar en el bloque anterior.
@@ -142,20 +144,21 @@ lo que amarra la nota individual al rostro correcto.
 - `hosting/nginx.conf` → el bloque de cabeceras. **Qué decir:** *esto corrige
   las dos vulnerabilidades de riesgo medio que detectó ZAP, y ninguna tiene que
   ver con usuarios, roles ni contraseñas, que es lo que pedía el enunciado.*
-- `hosting/csp-hashes.sh`. **Qué decir:** *cada compilación puede regenerar los
-  scripts en línea, así que el hash se recalcula con este script. Lo documentamos
-  porque es la trampa de usar hashes en lugar de `unsafe-inline`.*
+- `frontend/web/flutter_bootstrap.js` y el `map` de la CSP en
+  `hosting/nginx.conf`. **Qué decir:** *nginx genera un nonce en cada carga, lo
+  pone en la CSP y en `index.html`, y este archivo se lo pasa a Flutter, que lo
+  pone en sus estilos. Así no hay que recalcular nada cuando se recompila.*
 - `backend/app/core/audit.py` → `record_event()`. **Qué decir:** *un solo punto
   de registro para toda la bitácora de seguridad.*
 
 ### Honestidad técnica (~0:30) — esto suma, no resta
 
-> El segundo escaneo reporta una alerta media **nueva**, introducida por nuestra
-> propia corrección: `style-src unsafe-inline`. Flutter inyecta estilos en
-> tiempo de ejecución y no permite firmarlos. Es un riesgo acotado: habilita
-> estilos, no scripts, que es el vector de XSS. Podríamos haberlo escondido
-> declarando `style-src-elem` para que la herramienta no lo reporte, y decidimos
-> no hacerlo: documentarlo vale más que maquillarlo.
+> La primera versión de nuestra corrección introdujo una alerta media **nueva**:
+> `style-src unsafe-inline`, porque Flutter inserta sus propios estilos. En vez
+> de aceptarla, la corregimos: nginx genera un nonce por carga y Flutter lo pone
+> en sus estilos, así que la política ya no admite estilos en línea arbitrarios.
+> El escaneo nos mostró un problema que nosotros mismos habíamos creado, y lo
+> usamos para mejorar en lugar de esconderlo.
 
 ---
 

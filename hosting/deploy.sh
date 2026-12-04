@@ -108,9 +108,15 @@ fi
 # La direccion del backend se incrusta en el bundle al compilar. Sin esto, la
 # aplicacion publicada buscaria la API en localhost:8000 y ningun inicio de
 # sesion funcionaria, sin mas senal que errores de red en la consola.
+#
+# --no-web-resources-cdn incluye CanvasKit en el sitio en lugar de cargarlo
+# de www.gstatic.com (D36), y --csp evita el codigo generado en tiempo de
+# ejecucion. Los dos son obligatorios: la CSP de hosting/nginx.conf (D35)
+# solo permite scripts del propio sitio, y sin ellos la pagina queda en
+# blanco. up.sh se detiene si la compilacion no trae CanvasKit local.
 paso "Compilando la aplicacion web para $url"
-( cd frontend && "$flutter_bin" build web --release \
-    --dart-define="SERVER_URL=$url" )
+( cd frontend && "$flutter_bin" build web --release --no-web-resources-cdn \
+    --csp --dart-define="SERVER_URL=$url" )
 
 # --- Levantar y recargar ------------------------------------------------
 
@@ -128,16 +134,13 @@ if [ "$construir" = si ]; then ./hosting/up.sh --build; else ./hosting/up.sh; fi
 # que ese codigo exige, y el backend muere con ImproperlyConfigured.
 # Recrear vuelve a leer el archivo de entorno y aplica las migraciones nuevas.
 # Corta el servicio unos segundos.
-# Los hashes de la CSP (D35) cubren los <script> en linea de index.html, que
-# `flutter build web` puede regenerar. Si cambian, nginx los bloquea y la
-# aplicacion no carga: se avisa aqui en lugar de descubrirlo en el navegador.
-paso "Verificando los hashes de la CSP"
-if ! "$(dirname "$0")/csp-hashes.sh" "$raiz/frontend/build/web/index.html" \
-        | grep -q "$(grep -oE "sha256-[A-Za-z0-9+/=]+" "$(dirname "$0")/nginx.conf" | head -1)"; then
-    echo "  AVISO: los hashes de index.html ya no coinciden con hosting/nginx.conf."
-    echo "         Actualizalos antes de dar por bueno el despliegue:"
-    echo "         ./hosting/csp-hashes.sh"
-fi
+# nginx lee hosting/nginx.conf montado desde el disco, y `up -d` no recrea el
+# contenedor si solo cambio ese archivo: sin esta recarga, las cabeceras de
+# seguridad nuevas (D35) no se aplicarian. nginx -t valida la configuracion
+# antes, para no tumbar el sitio con un error de sintaxis.
+paso "Recargando nginx"
+docker compose -p lablend-web -f hosting/compose.yml exec -T web nginx -t
+docker compose -p lablend-web -f hosting/compose.yml exec -T web nginx -s reload
 
 paso "Recreando el backend (relee backend/.env y aplica migraciones)"
 docker compose -p lablend \
