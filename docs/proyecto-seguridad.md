@@ -658,14 +658,39 @@ Además, se agregaron dos controles que surgieron al probar la copia local con e
 
 ### 13.2 Escaneo de verificación
 
-> **Pendiente:** cuando se despliegue la versión con los controles de 13.1, repetir los mismos escaneos contra https://lablend.dontrisk.org, guardar sus reportes como `zap-despues-web.html`, `zap-despues-api.html` y `sqlmap-despues-catalogo.txt`, y completar esta tabla.
+Después de desplegar los controles de 13.1, se repitieron los mismos escaneos de ZAP contra https://lablend.dontrisk.org. Antes se comprobó en el sitio que la versión nueva estaba activa:
+
+- la CSP con nonce;
+- `Cache-Control: no-store` en la página;
+- `/icons` respondiendo 404;
+- CanvasKit servido desde el propio sitio;
+- la aplicación cargando en el navegador sin violaciones de la política.
+
+Reportes: [zap-despues-web.html](escaneos/zap-despues-web.html) y [zap-despues-api.html](escaneos/zap-despues-api.html).
 
 | Riesgo | Escaneo inicial | Escaneo final |
 | --- | --- | --- |
-| Alto | 0 | [pendiente] |
-| Medio | 2 | [pendiente] |
-| Bajo | 7 | [pendiente] |
-| Informativo | 8 | [pendiente] |
+| Alto | 0 | 1 (falso positivo de inyección SQL, ver debajo) |
+| Medio | 2 | **0** |
+| Bajo | 7 | 1 (Content-Type inesperado, riesgo aceptado) |
+| Informativo | 8 | 8 |
+
+**La aplicación web quedó sin alertas.** En el escaneo de la aplicación web no queda ninguna alerta de riesgo bajo o mayor: pasaron 64 reglas, y solo quedan observaciones informativas sobre la caché, en parte agregadas por Cloudflare. Se corrigieron:
+
+- las dos alertas medias: falta de CSP y de protección contra clickjacking;
+- las bajas de las cabeceras: COEP, COOP, CORP, `Permissions-Policy` y `nosniff`;
+- la versión de nginx en las páginas de error.
+
+**La alerta alta es un falso positivo.**
+
+- **Qué vio ZAP.** Envió en el campo `password` del inicio de sesión (`POST /user/token/`) las condiciones `ZAP AND 1=1 -- ` y `ZAP AND 1=2 -- `, y vio respuestas distintas.
+- **De dónde viene la diferencia.** Del límite de 3 intentos de inicio de sesión por minuto (D12, D33), que corta a mitad de camino una de las dos series de pruebas y responde 429. La base de datos no tiene nada que ver.
+- **Por qué solo aparece a veces.** No apareció en el escaneo inicial porque depende de en qué momento el límite corta las pruebas. Las dos series siempre reciben respuestas iguales cuando el límite no interviene.
+- **Verificación a mano en producción.** Las dos condiciones de ZAP y una contraseña cualquiera, enviadas con un código de usuario inexistente, recibieron exactamente la misma respuesta: 401 "Código de usuario o contraseña incorrectos".
+- **Por qué no puede haber inyección.** La contraseña nunca forma parte de una consulta SQL: el servidor busca la cuenta por su código de usuario con el ORM de Django y compara la contraseña en Python contra su hash Argon2id (sección 11.1, A05).
+- **SQLmap lo confirma.** Antes del despliegue, en la copia local del entorno publicado y con el límite de intentos desactivado, SQLmap probó el inicio de sesión con el nivel y el riesgo máximos, y ningún parámetro resultó inyectable.
+
+**SQLmap no se repitió en producción.** Entre los dos escaneos, el único cambio del backend es el comando de consola `unlock_account`, que no es una ruta de la API. Las consultas que SQLmap probó en el catálogo son las mismas, y no encontró nada inyectable (12.2).
 
 **Riesgos aceptados:**
 
@@ -675,7 +700,9 @@ Además, se agregaron dos controles que surgieron al probar la copia local con e
   - Las respuestas que se pueden guardar en caché son archivos públicos de la aplicación.
   - Las respuestas 4xx son el sistema rechazando los ataques.
 
-> **Captura 13.1** — Resumen del reporte final de ZAP, sin alertas medias.
+> **Captura 13.1** — Resumen del reporte final de ZAP de la aplicación web ([zap-despues-web.html](escaneos/zap-despues-web.html)), sin alertas de riesgo bajo o mayor.
+>
+> **Captura 13.3** — Las peticiones de la alerta de inyección SQL repetidas a mano, todas con la misma respuesta 401.
 >
 > **Captura 13.2** — Cabeceras de seguridad de la respuesta antes y después, con `curl -s -D - -o /dev/null https://lablend.dontrisk.org/`: antes, sin `Content-Security-Policy` ni `X-Frame-Options`; después, con todas las cabeceras.
 

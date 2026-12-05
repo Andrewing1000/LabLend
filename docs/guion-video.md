@@ -132,9 +132,13 @@ lo que amarra la nota individual al rostro correcto.
    origen. La página ya no tiene scripts en línea, y los estilos que inserta
    Flutter solo se aceptan con un nonce, un valor aleatorio distinto en cada
    carga, sin `unsafe-inline`.*
-3. **Los dos reportes de ZAP, lado a lado** (`docs/escaneos/`). Señalar: *antes,
-   dos alertas de riesgo medio; después, ninguna.* (Completar con los números
-   del escaneo "después", sección 13.2.)
+3. **Los dos reportes de ZAP, lado a lado** (`docs/escaneos/zap-antes-web.html`
+   y `zap-despues-web.html`). Señalar: *antes, 2 alertas de riesgo medio y 7
+   bajas; después, la aplicación web no tiene ninguna alerta de riesgo bajo o
+   mayor, solo observaciones informativas.* Si preguntan por la alerta alta de
+   inyección SQL del reporte de la API: *es un falso positivo; la provoca el
+   límite de 3 intentos por minuto, y repetida a mano siempre responde lo mismo
+   (sección 13.2).*
 4. **Las dos bitácoras:** la de aplicación con los préstamos y equipos, y la de
    seguridad con el inicio de sesión fallido, el bloqueo y el desbloqueo que se
    acaban de provocar en el bloque anterior.
